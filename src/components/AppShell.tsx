@@ -1,0 +1,211 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { isFirebaseConfigured } from "@/lib/firebase";
+import { overdue } from "@/lib/format";
+import { useAuth } from "./providers/AuthProvider";
+import { DataProvider, useData } from "./providers/DataProvider";
+import { UiOutlet, UiProvider } from "./providers/UiProvider";
+import { VaultProvider } from "./providers/VaultProvider";
+import { Icon, type IconName } from "./ui";
+
+const NAV: [string, [IconName, string, string][]][] = [
+  ["Work", [["home", "/", "Home"], ["tasks", "/tasks", "Tasks"], ["projects", "/projects", "Projects"], ["clients", "/clients", "Client Data"], ["calendar", "/calendar", "Calendar"]]],
+  ["Growth", [["learning", "/learning", "Learning"], ["interns", "/interns", "Interns"]]],
+  ["References", [["links", "/links", "Links"]]],
+];
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { mode, user, loading, error, signIn, startDemo } = useAuth();
+
+  if (loading) return <Centered><p className="text-sm text-slate-500">Loading…</p></Centered>;
+
+  if (!user) {
+    return (
+      <Centered>
+        <h1 className="text-3xl font-bold tracking-tight text-pink-600">MyLifeSrh</h1>
+        {mode === "firebase" ? (
+          <>
+            <p className="mt-1 text-sm text-slate-500">Sign in to continue.</p>
+            <button onClick={signIn} className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-pink-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm shadow-pink-200 hover:bg-pink-700">
+              <GoogleG /> Sign in with Google
+            </button>
+          </>
+        ) : (
+          <p className="mt-3 text-left text-sm text-slate-600">
+            Firebase isn&apos;t configured yet. Copy <code className="rounded bg-slate-100 px-1">.env.example</code> to <code className="rounded bg-slate-100 px-1">.env.local</code>, fill in your Firebase values and restart the dev server.
+          </p>
+        )}
+        <button onClick={startDemo} className="mt-3 w-full rounded-lg px-4 py-2.5 text-sm font-medium text-pink-700 ring-1 ring-pink-200 hover:bg-pink-50">
+          Try demo mode
+        </button>
+        <p className="mt-2 text-xs text-slate-400">Demo mode uses sample data stored only in this browser.</p>
+        {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+      </Centered>
+    );
+  }
+
+  return (
+    <DataProvider>
+      <UiProvider>
+        <VaultProvider>
+          <Frame>{children}</Frame>
+          <UiOutlet />
+        </VaultProvider>
+      </UiProvider>
+    </DataProvider>
+  );
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  const [col, setCol] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const pathname = usePathname();
+  const { error, ready } = useData();
+
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCol(localStorage.getItem("mylifesrh-side") === "1");
+    } catch {}
+  }, []);
+  useEffect(() => {
+    // close the mobile drawer whenever the route changes
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDrawer(false);
+  }, [pathname]);
+  const toggle = () => {
+    setCol((c) => {
+      try {
+        localStorage.setItem("mylifesrh-side", c ? "0" : "1");
+      } catch {}
+      return !c;
+    });
+  };
+  const wide = pathname.startsWith("/clients");
+
+  return (
+    <>
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden border-r border-pink-100 bg-white lg:block ${col ? "w-16" : "w-60"}`}>
+        <SideNav col={col} onToggle={toggle} />
+      </aside>
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-pink-100 bg-white/95 px-3 backdrop-blur lg:hidden">
+        <button onClick={() => setDrawer(true)} aria-label="Open menu" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100">
+          <Icon name="menu" />
+        </button>
+        <Link href="/" className="font-bold tracking-tight text-pink-600">
+          MyLifeSrh
+        </Link>
+      </header>
+      {drawer && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-black/30" onClick={() => setDrawer(false)} />
+          <aside className="fade absolute inset-y-0 left-0 w-64 bg-white shadow-xl">
+            <button onClick={() => setDrawer(false)} aria-label="Close menu" className="absolute right-2 top-3 flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100">
+              <Icon name="x" className="h-4 w-4" />
+            </button>
+            <SideNav col={false} />
+          </aside>
+        </div>
+      )}
+      <div className={col ? "lg:pl-16" : "lg:pl-60"}>
+        <main className={`fade mx-auto ${wide ? "max-w-[1600px]" : "max-w-6xl"} px-4 py-6 lg:px-8`}>
+          {error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">Database error: {error}. Check firestore.rules and the allowed email.</p>}
+          {ready ? children : <p className="py-16 text-center text-sm text-slate-400">Loading your data…</p>}
+        </main>
+      </div>
+    </>
+  );
+}
+
+function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
+  const pathname = usePathname();
+  const { signOut, mode } = useAuth();
+  const { db, demo, resetDemo } = useData();
+  const notDone = db.tasks.filter((t) => t.status !== "Complete" && t.status !== "Backlog").length;
+  const od = db.tasks.filter(overdue).length;
+  const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className={`flex h-14 items-center border-b border-pink-50 ${col ? "justify-center" : "justify-between px-4"}`}>
+        <Link href="/" className={`font-bold tracking-tight text-pink-600 ${col ? "text-sm" : "text-lg"}`}>
+          {col ? "MLS" : "MyLifeSrh"}
+        </Link>
+        {!col && onToggle && (
+          <button onClick={onToggle} aria-label="Collapse sidebar" className="hidden h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:flex">
+            <Icon name="left" className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+      <nav className="flex-1 overflow-y-auto px-2 py-3">
+        {NAV.map(([group, items]) => (
+          <div key={group} className="mb-4">
+            {col ? <div className="mx-3 mb-2 border-t border-slate-100" /> : <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{group}</p>}
+            {items.map(([icon, href, label]) => {
+              const on = active(href);
+              const count = icon === "tasks" ? notDone : 0;
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  title={label}
+                  className={`relative mb-0.5 flex min-h-[40px] items-center gap-3 rounded-lg text-sm ${col ? "justify-center px-0" : "px-3"} ${on ? "bg-pink-600 font-medium text-white shadow-sm shadow-pink-200" : "text-slate-600 hover:bg-pink-50 hover:text-pink-700"}`}
+                >
+                  <Icon name={icon} />
+                  {!col && <span className="flex-1 truncate">{label}</span>}
+                  {count > 0 &&
+                    (col ? (
+                      <span className={`absolute right-2 top-2 h-2 w-2 rounded-full ${od ? "bg-red-500" : "bg-blue-500"}`} />
+                    ) : (
+                      <span className={`rounded-full px-1.5 text-xs tabular-nums ${on ? "bg-white/20 text-white" : od ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-600"}`}>{count}</span>
+                    ))}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+      <div className="border-t border-pink-50 p-2">
+        {demo && !col && (
+          <p className="mb-1 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-snug text-amber-800">
+            Demo mode, sample data in this browser.{" "}
+            <button onClick={resetDemo} className="underline">
+              Reset
+            </button>
+          </p>
+        )}
+        {col && onToggle && (
+          <button onClick={onToggle} title="Expand sidebar" aria-label="Expand sidebar" className="mb-1 hidden min-h-[40px] w-full items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 lg:flex">
+            <Icon name="right" />
+          </button>
+        )}
+        <button onClick={signOut} title={mode === "demo" ? "Leave demo" : "Sign out"} className={`flex min-h-[40px] w-full items-center gap-3 rounded-lg text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-900 ${col ? "justify-center" : "px-3"}`}>
+          <Icon name="logout" />
+          {!col && (mode === "demo" ? "Leave demo" : "Sign out")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Centered({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center p-4">
+      <div className="fade w-full max-w-sm rounded-2xl border border-pink-100 bg-white p-8 text-center shadow-sm">{children}</div>
+    </div>
+  );
+}
+
+const GoogleG = () => (
+  <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+    <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+    <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+    <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+  </svg>
+);
+
+export { isFirebaseConfigured };

@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+}
+body {
+  font-family: "Lexend", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+.fade {
+  animation: fade-in 0.15s ease-out;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade {
+    animation: none;
+  }
+}
+
+/* Markdown-lite notes */
+.md h3 { font-weight: 600; font-size: 15px; margin: 14px 0 6px; }
+.md p { margin: 8px 0; }
+.md ul { list-style: disc; padding-left: 20px; margin: 8px 0; }
+.md code { background: #f1f5f9; border-radius: 4px; padding: 1px 5px; font-size: 13px; }
+.md pre { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 13px; margin: 10px 0; }
+.md pre code { background: none; padding: 0; color: inherit; }
+.md a { color: #2563eb; text-decoration: underline; }

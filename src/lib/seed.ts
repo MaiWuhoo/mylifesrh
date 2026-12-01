@@ -1,0 +1,129 @@
+// Sample data for demo mode only (never written to Firestore).
+import { addDays, today, uid } from "./format";
+import { createVaultMeta, encrypt } from "./crypto";
+import type { Client, Credential, Db, Module, ProjectLink, VaultMeta, Zone } from "./types";
+
+export const DEMO_PASS = "demo1234";
+
+export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
+  const { meta, key } = await createVaultMeta(DEMO_PASS);
+  const enc = (s: string) => encrypt(key, s).then((e) => ({ ...e, updatedAt: addDays(-Math.floor(Math.random() * 30)) }));
+  const ex = (p: string) => `https://docmost.example.com/${p}`;
+  const slug = (n: string) => n.toLowerCase().replace(/ /g, "-");
+  const sub = (name: string, epic = "", frontend = "", backend = "") => ({ id: uid(), name, epic, frontend, backend });
+  const mod = (name: string, subs: ReturnType<typeof sub>[]): Module => ({ id: uid(), name, subs });
+  const L = (group: string, name: string, url = "", notes = ""): ProjectLink => ({ id: uid(), group, name, url, notes });
+  const plinks = (name: string, has: boolean, bo = "", erd = "") => {
+    const s = slug(name);
+    return [
+      L("Documentation", "Backend Overview", bo), L("Documentation", "ERD", erd),
+      L("Documentation", "Docmost Space", has ? ex(s) : ""), L("Documentation", "API Docs (Swagger)", has ? `https://staging-${s}.example.com/explorer` : ""),
+      L("Code", "Repo Backend", has ? `https://github.com/example/${s}-api` : ""), L("Code", "Repo Frontend", has ? `https://github.com/example/${s}-web` : ""),
+      L("Environment", "Staging", has ? `https://staging-${s}.example.com` : "", "Test accounts in Docmost"), L("Environment", "Production", ""),
+      L("Communication", "Discord Channel", has ? "https://discord.com/channels/0/1" : ""),
+    ];
+  };
+  const CR = async (env: string, host: string, role: string, username: string, pw: string, notes = ""): Promise<Credential> => ({
+    id: uid(), env, url: `https://${host}.example.com`, role, username, notes, secrets: { password: await enc(pw) },
+  });
+
+  const OCS = uid(), HR = uid(), CMS = uid(), JD = uid(), VMS = uid(), REST = uid(), I1 = uid(), I2 = uid();
+  const P = (id: string, name: string, role: "PIC" | "Developer", phase: string, versionLive: string, versionStaging: string, nm: string, md: string | null, blocker: string, links: ProjectLink[], modules: Module[] = [], creds: Credential[] = []) =>
+    ({ id, name, role, phase, versionLive, versionStaging, nextMilestone: nm, milestoneDate: md, blocker, links, modules, creds }) as Db["projects"][number];
+
+  const projects = [
+    P(OCS, "Online Claim System", "PIC", "Development", "v3.2.0", "v5.4.32", "Finish approval flow module", addDays(10), "", plinks("Online Claim System", true, ex("ocs/backend-overview"), ex("ocs/erd")), [
+      mod("Authentication", [sub("Login & Refresh Token", ex("ocs/epic-auth"), "", ex("ocs/be-auth"))]),
+      mod("Claim", [sub("Submit Claim", ex("ocs/epic-claim"), ex("ocs/fe-claim"), ex("ocs/be-claim")), sub("Approval Flow", ex("ocs/epic-approval")), sub("Claim History")]),
+      mod("Reporting", [sub("Monthly Report")]),
+    ], [await CR("Staging", "staging-online-claim-system", "Admin", "admin@ocs.test", "Ocs!Stg2026"), await CR("Staging", "staging-online-claim-system", "Approver L1", "approver1@ocs.test", "Appr1#ocs", "Approval flow level 1")]),
+    P(HR, "HR Payroll", "PIC", "Development", "Ver.1.1.4", "Ver.1.1.0-dev16", "Payroll Run (internal UAT)", addDays(6), "EPF deduction formula not confirmed yet", plinks("HR Payroll", true, ex("hr/backend-overview"), ex("hr/erd")), [
+      mod("Authentication & Authorization", [sub("Login", "", "", ex("hr/be-auth")), sub("Forgot Password"), sub("Role & Permission")]),
+      mod("Management", ["Tenant", "Company", "Zone", "Premise", "Role & Department", "Work Hours", "Payroll Cycle"].map((n) => sub(n, n === "Tenant" ? ex("hr/epic-tenant") : "", n === "Company" ? ex("hr/fe-company") : "", n === "Tenant" || n === "Company" ? ex("hr/be-" + n.toLowerCase()) : ""))),
+      mod("User Account", [sub("User Directory"), sub("User Approval")]),
+      mod("Attendance", [sub("")]),
+      mod("Payroll", [sub("Payoff Employee"), sub("Payroll Run", ex("hr/epic-payroll-run"), "", ex("hr/be-payroll-run")), sub("Payroll Records")]),
+      mod("Employee", [sub("Employee Setup"), sub("Allowance Group")]),
+      mod("Leave", [sub("Leave Forms"), sub("Leave Records"), sub("Leave Policy")]),
+    ], [await CR("Staging", "staging-hr-payroll", "Super Admin", "superadmin@test.com", "Stg#Adm1n2026", "Access to all tenants"), await CR("Staging", "staging-hr-payroll", "HR Admin", "hr.alpha@test.com", "Hr@lpha!23", "Tenant: Alpha"), await CR("Staging", "staging-hr-payroll", "Employee", "emp01@test.com", "Emp01$pass", "For testing Leave & Payroll Records"), await CR("Development", "dev-hr-payroll", "Super Admin", "admin@local.test", "admin123", "Local DB, default seed")]),
+    P(CMS, "CMS GEP", "Developer", "Development", "2.6.11", "", "Deploy KV Likas & KV Beaufort zones", addDays(8), "Waiting for bot credentials from Foxtrot XCell", plinks("CMS GEP", false)),
+    P(JD, "Jaga Drone", "PIC", "Testing/UAT", "", "", "Client demo", addDays(5), "", plinks("Jaga Drone", true, ex("jd/backend-overview"), ex("jd/erd")), [], [await CR("Staging", "staging-jaga-drone", "Operator", "operator@jd.test", "Dr0ne!op", "Client demo account")]),
+    P(VMS, "VMS", "Developer", "Maintenance", "", "", "", null, "", plinks("VMS", true, ex("vms/backend-overview"), ex("vms/erd"))),
+  ];
+
+  const tok = (p: string) => `${p}-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
+  const Z = async (zone: string, host: string, server: string, telegram: string, bot: string, withTokens: boolean): Promise<Zone> => ({
+    id: uid(), zone, url: `https://${host}.example.com`, server, telegram, botName: bot, botUsername: bot ? `@${bot.toLowerCase()}_bot` : "",
+    secrets: withTokens ? { access: await enc(tok("acc_live")), eaduan: await enc(tok("ead")), bot: await enc(`${Math.floor(6e9 + Math.random() * 1e9)}:AAH${Math.random().toString(36).slice(2, 14)}DemoToken`) } : {},
+  });
+  const CL = (name: string, tenant: string, cr: string, ds: string, zones: Zone[]): Client => ({
+    id: uid(), name, projectId: CMS, tenant, opLink: cr === "DONE" ? `https://ops.example.com/${tenant.split("/")[1].toLowerCase()}` : "", companyRegister: cr, deployStatus: ds, zones,
+  });
+  const clients = [
+    CL("Alpha Guard Security", "33/ALPHA", "DONE", "DEPLOYED", [await Z("Sandakan 4", "sandakan04", "SRV17", "admin fadh", "ReadSandakan04", true), await Z("Kota Kinabalu 4", "kk04", "SRV20", "admin fadh", "ReadKotaKinabalu04", true), await Z("Keningau 5", "keningau05", "SRV17", "admin fadh", "ReadKeningau05", true)]),
+    CL("Bravo Force", "35/BF", "DONE", "DEPLOYED", [await Z("Petaling Perdana 06", "pperdana06", "SRV11", "GEP HIJAU", "ReadPetalingPerdana06", true)]),
+    CL("Delta Tactical Security", "34/DTS", "DONE", "DEPLOYED", [await Z("Port Dickson 08", "pd08", "SRV01", "GEP MY MY", "ReadPortDickson08", true)]),
+    CL("Foxtrot XCell", "38/FXC", "PENDING", "PENDING", [await Z("KV Likas", "kvlikas", "SRV22", "", "", false), await Z("KV Beaufort", "kvbeaufort", "SRV22", "", "", false)]),
+  ];
+
+  const O = (stage: string, title: string, type: string, url: string, required: boolean, description = "", learningId: string | null = null) => ({ id: uid(), stage, title, type, url, required, description, learningId });
+  const onboarding = [
+    O("Day 1", "Laptop & access setup (Git, VPN, Docmost, Discord)", "Docmost", ex("onboarding/setup"), true, "Access to request on day one."),
+    O("Day 1", "Team, projects & workflow intro", "Docmost", ex("onboarding/intro"), true),
+    O("Week 1", "Git workflow & branch naming", "Docmost", ex("onboarding/git"), true, "feature/*, fix/*, PR to develop, squash merge."),
+    O("Week 1", "Coding standard backend", "Docmost", ex("onboarding/coding-standard"), true),
+    O("Week 1", "REST API Design", "Learning Note", "", true, "Request anatomy, path/query/body, status codes.", REST),
+    O("Week 1", "Set up the LoopBack 4 + MySQL project locally", "Repo", "https://github.com/example/hr-payroll", true),
+    O("Week 2", "MySQL basics & reading the project ERD", "Docmost", ex("onboarding/mysql-erd"), true),
+    O("Week 2", "Practice task: Books CRUD API", "Docmost", ex("onboarding/practice-crud"), true, "Model, repository, controller, validation and unit tests."),
+    O("Weeks 3–4", "Code review checklist", "Docmost", ex("onboarding/code-review"), true),
+    O("Weeks 3–4", "Deploying to staging", "Docmost", ex("onboarding/deploy"), false),
+    O("Reference", "Official LoopBack 4 docs", "Other", "https://loopback.io/doc/en/lb4/", false),
+  ];
+  const chk = (n: number) => Object.fromEntries(onboarding.filter((o) => o.required).slice(0, n).map((o) => [o.id, true]));
+
+  const T = (title: string, projectId: string | null, status: string, priority: string, due: number | null, extra: Partial<Db["tasks"][number]> = {}) =>
+    ({ id: uid(), title, projectId, internId: null, status, priority, dueDate: due === null ? null : addDays(due), startedAt: status === "In Progress" || status === "On Hold" ? addDays(-3) : null, completedAt: status === "Complete" ? addDays(-3) : null, links: [], notes: "", ...extra }) as Db["tasks"][number];
+
+  const db: Db = {
+    projects,
+    clients,
+    onboarding,
+    tasks: [
+      T("Build approval flow endpoint (multi-level)", OCS, "In Progress", "High", 3, { notes: "Unit tests remaining", links: [{ type: "OpenProject", url: "https://openproject.example.com/work_packages/1532" }, { type: "Docmost", url: ex("ocs/approval-flow") }, { type: "Discord", url: "https://discord.com/channels/0/1/456" }] }),
+      T("Review teammate's PR", OCS, "Active", "Low", 1, { links: [{ type: "GitHub / PR", url: "https://github.com/example/online-claim-system/pull/42" }, { type: "Discord", url: "https://discord.com/channels/0/1/123" }] }),
+      T("Recalculate EPF & SOCSO deductions in Payroll Run", HR, "On Hold", "High", 4, { notes: "Waiting for HR to confirm the formula", links: [{ type: "OpenProject", url: "https://openproject.example.com/work_packages/1610" }] }),
+      T("API CRUD Allowance Group", HR, "In Progress", "Medium", 6, { internId: I1, notes: "Review PR when done" }),
+      T("Practice: Books CRUD API", null, "Active", "Medium", 9, { internId: I2 }),
+      T("Fix flight log upload bug", JD, "Active", "High", -1),
+      T("Refactor notification module to use a queue", OCS, "Backlog", "Low", null, { notes: "When there's time" }),
+      T("Dependency security patch", VMS, "Complete", "Medium", -3),
+    ],
+    events: [
+      { id: uid(), title: "Sprint planning", date: addDays(2), time: "10:00", type: "Meeting", projectId: null, notes: "" },
+      { id: uid(), title: "Jaga Drone client demo", date: addDays(5), time: "14:30", type: "Meeting", projectId: JD, notes: "Prepare test drone data" },
+      { id: uid(), title: "1-on-1 with intern", date: addDays(3), time: "16:00", type: "Meeting", projectId: null, notes: "" },
+      { id: uid(), title: "Annual leave", date: addDays(12), time: "", type: "Leave", projectId: null, notes: "" },
+    ],
+    learnings: [
+      { id: REST, title: "REST API Design", category: "API Design", status: "Understood", date: today(), tags: "rest, http, loopback4", links: "", images: [],
+        content: "### Summary\n- The URL names the **thing**, the method says **what to do** with it\n- Path params identify one resource; query params filter, sort and search\n- Status: `200` list/get, `201` create, `204` update/delete with no body" },
+      { id: uid(), title: "Composite indexes in MySQL", category: "Database", status: "Understood", date: addDays(-6), tags: "mysql, index, query", links: "https://dev.mysql.com/doc/refman/8.0/en/multiple-column-indexes.html", images: [],
+        content: "### Summary\nA composite index `(a, b)` helps queries that filter on `a` alone, or on `a` and `b`. It does **not** help queries that filter on `b` alone.\n\n```sql\nCREATE INDEX idx_claim_tenant_created\n  ON claims (tenant_id, created_at);\n```" },
+      { id: uid(), title: "JWT access + refresh token flow", category: "Auth & Security", status: "Understood", date: addDays(-12), tags: "jwt, auth", links: "", images: [],
+        content: "### Key ideas\n- Short-lived access token (15 minutes), sent in the header\n- Long-lived refresh token, stored hashed in the DB so it can be revoked\n- **Rotate** the refresh token every time it is used" },
+      { id: uid(), title: "Idempotency for Payroll Run", category: "Architecture", status: "To learn", date: addDays(-1), tags: "idempotency, payroll", links: "", images: [],
+        content: "Make sure a Payroll Run triggered twice does not pay twice.\n\n### To explore\n- Idempotency key in a header\n- Unique constraint `(company_id, cycle_id)`" },
+    ],
+    interns: [
+      { id: I1, name: "Aiman Hakimi", university: "UTM", course: "Computer Science (Software Engineering)", email: "aiman@example.com", startDate: addDays(-24), endDate: addDays(96), projectId: HR, status: "Active", notes: "Strong in SQL, needs guidance on testing.", checklist: chk(7) },
+      { id: I2, name: "Nur Sofea", university: "UiTM", course: "Computer Science", email: "sofea@example.com", startDate: addDays(-3), endDate: addDays(150), projectId: JD, status: "Active", notes: "", checklist: chk(2) },
+    ],
+    links: [
+      { id: uid(), category: "Docmost", name: "Docmost (home)", url: "https://docmost.example.com", projectId: null, notes: "" },
+      { id: uid(), category: "Discord", name: "Team Discord server", url: "https://discord.com/channels/0", projectId: null, notes: "" },
+      { id: uid(), category: "Repo", name: "Repo HR Payroll", url: "https://github.com/example/hr-payroll", projectId: HR, notes: "" },
+    ],
+  } as Db;
+  return { db, vault: meta };
+}
