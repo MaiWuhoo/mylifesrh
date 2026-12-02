@@ -9,11 +9,12 @@ import { VaultBar } from "@/components/secrets";
 import { Btn, Card, Empty, PageHead, Select } from "@/components/ui";
 import { plural } from "@/lib/format";
 import {
-  ClientsTable,
-  hasToken,
   useClientActions,
+  hasToken,
   zoneMatches,
+  ClientsTable,
 } from "@/components/client";
+import { useClientImport } from "@/components/clientImport";
 
 export default function ClientsPage() {
   return (
@@ -28,6 +29,7 @@ function ClientData() {
   const router = useRouter();
   const { db } = useData();
   const { openClient } = useClientActions();
+  const openImport = useClientImport();
   const [q, setQ] = useState("");
   const [proj, setProj] = useState(params.get("project") ?? "");
   const [srv, setSrv] = useState("");
@@ -118,6 +120,9 @@ function ClientData() {
           }
         >
           {collapsed.size ? "Expand all" : "Collapse all"}
+        </Btn>
+        <Btn variant="outline" onClick={() => openImport(proj)}>
+          Import CSV
         </Btn>
         <Btn onClick={() => openClient(undefined, proj)}>+ Client</Btn>
       </PageHead>
