@@ -146,6 +146,8 @@ export interface LearningImage {
 }
 export interface Learning extends Base {
   title: string;
+  /** Folder the note sits in, e.g. "S1 - Foundation". Empty = no folder. */
+  stage?: string;
   category: string;
   status: LearningStatus;
   date: DateStr;
@@ -153,6 +155,11 @@ export interface Learning extends Base {
   content: string;
   links: string;
   images: LearningImage[];
+}
+
+/** A folder for learning notes. Notes point at it by name (`Learning.stage`). */
+export interface LearningFolder extends Base {
+  name: string;
 }
 
 export interface OnboardingDoc extends Base {
@@ -198,11 +205,12 @@ export interface Collections {
   clients: Client;
   events: CalEvent;
   learnings: Learning;
+  learningFolders: LearningFolder;
   onboarding: OnboardingDoc;
   interns: Intern;
   links: LinkItem;
 }
 export type CollectionName = keyof Collections;
-export const COLLECTIONS: CollectionName[] = ["tasks", "projects", "clients", "events", "learnings", "onboarding", "interns", "links"];
+export const COLLECTIONS: CollectionName[] = ["tasks", "projects", "clients", "events", "learnings", "learningFolders", "onboarding", "interns", "links"];
 
 export type Db = { [K in CollectionName]: Collections[K][] };
