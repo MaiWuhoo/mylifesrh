@@ -124,6 +124,8 @@ export interface Client extends Base {
   opLink: string;
   companyRegister: string;
   deployStatus: string;
+  /** Shown as its own tab on Client Data (for clients with many zones). */
+  pinned?: boolean;
   zones: Zone[];
 }
 
