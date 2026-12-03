@@ -85,6 +85,11 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
   const T = (title: string, projectId: string | null, status: string, priority: string, due: number | null, extra: Partial<Db["tasks"][number]> = {}) =>
     ({ id: uid(), title, projectId, internId: null, status, priority, dueDate: due === null ? null : addDays(due), startedAt: status === "In Progress" || status === "On Hold" ? addDays(-3) : null, completedAt: status === "Complete" ? addDays(-3) : null, links: [], notes: "", ...extra }) as Db["tasks"][number];
 
+  const subOf = (pid: string, n: string) => projects.find((x) => x.id === pid)?.modules.flatMap((m) => m.subs).find((x) => x.name === n)?.id ?? null;
+  const at = (d: number, h = 10) => `${addDays(d)}T${String(h).padStart(2, "0")}:15:00.000Z`;
+  const done = (title: string, pid: string, intern: string, sub: string | null, due: number, started: number, handed: number, quality: "Excellent" | "Good" | "Needs work", sentBack = 0) =>
+    T(title, pid, "Complete", "Medium", due, { internId: intern, subId: sub ? subOf(pid, sub) : null, startedAt: addDays(started), submittedAt: at(handed), completedAt: addDays(handed + (handed < 0 ? 1 : 0)), quality, sentBack, createdAt: at(started - 1) });
+
   const db: Db = {
     projects,
     clients,
@@ -93,7 +98,18 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
       T("Build approval flow endpoint (multi-level)", OCS, "In Progress", "High", 3, { notes: "Unit tests remaining", links: [{ type: "OpenProject", url: "https://openproject.example.com/work_packages/1532" }, { type: "Docmost", url: ex("ocs/approval-flow") }, { type: "Discord", url: "https://discord.com/channels/0/1/456" }] }),
       T("Review teammate's PR", OCS, "Active", "Low", 1, { links: [{ type: "GitHub / PR", url: "https://github.com/example/online-claim-system/pull/42" }, { type: "Discord", url: "https://discord.com/channels/0/1/123" }] }),
       T("Recalculate EPF & SOCSO deductions in Payroll Run", HR, "On Hold", "High", 4, { notes: "Waiting for HR to confirm the formula", links: [{ type: "OpenProject", url: "https://openproject.example.com/work_packages/1610" }] }),
-      T("API CRUD Allowance Group", HR, "In Progress", "Medium", 6, { internId: I1, notes: "Review PR when done" }),
+      T("API CRUD Allowance Group", HR, "In Review", "Medium", 6, {
+        internId: I1, subId: subOf(HR, "Allowance Group"), startedAt: addDays(-5), submittedAt: at(0, 5), createdAt: at(-7),
+        notes: "CRUD endpoints for allowance groups with validation. Unit tests for the service.\n\nAiman: all endpoints done, tests pass locally. Swagger updated.",
+        checklist: [{ id: uid(), t: "Model + repository", done: true }, { id: uid(), t: "Controller with validation", done: true }, { id: uid(), t: "Unit tests", done: true }, { id: uid(), t: "Update Swagger", done: true }],
+        links: [{ type: "GitHub / PR", url: "https://github.com/example/hr-payroll/pull/88" }, { type: "Docmost", url: ex("hr/allowance-group") }],
+        comments: [{ id: uid(), by: "mentor", t: "Follow the Role & Department pattern for validation.", at: at(-6) }, { id: uid(), by: I1, t: "Done, ready for review.", at: at(0, 5) }],
+      }),
+      T("API: Payroll Cycle list with filters", HR, "Active", "Medium", 9, { internId: I1, subId: subOf(HR, "Payroll Cycle"), waitingOn: null, checklist: [{ id: uid(), t: "page & limit query params", done: false }, { id: uid(), t: "Filter by year", done: false }] }),
+      done("Set up local database", HR, I1, null, -20, -23, -21, "Good"),
+      done("Read the ERD and write a summary", HR, I1, null, -14, -18, -15, "Good"),
+      done("API: Zone list", HR, I1, "Zone", -8, -12, -9, "Excellent"),
+      done("API: Work Hours CRUD", HR, I1, "Work Hours", -3, -7, -2, "Needs work", 1),
       T("Practice: Books CRUD API", null, "Active", "Medium", 9, { internId: I2 }),
       T("Fix flight log upload bug", JD, "Active", "High", -1),
       T("Refactor notification module to use a queue", OCS, "Backlog", "Low", null, { notes: "When there's time" }),
@@ -116,8 +132,15 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
         content: "Make sure a Payroll Run triggered twice does not pay twice.\n\n### To explore\n- Idempotency key in a header\n- Unique constraint `(company_id, cycle_id)`" },
     ],
     interns: [
-      { id: I1, name: "Aiman Hakimi", university: "UTM", course: "Computer Science (Software Engineering)", email: "aiman@example.com", startDate: addDays(-24), endDate: addDays(96), projectId: HR, status: "Active", notes: "Strong in SQL, needs guidance on testing.", checklist: chk(7) },
-      { id: I2, name: "Nur Sofea", university: "UiTM", course: "Computer Science", email: "sofea@example.com", startDate: addDays(-3), endDate: addDays(150), projectId: JD, status: "Active", notes: "", checklist: chk(2) },
+      { id: I1, name: "Aiman Hakimi", role: "Backend", mentorComment: "Strong with SQL and quick to pick up LoopBack. Asks good questions. Next focus: writing tests before asking for review.", university: "UTM", course: "Computer Science (Software Engineering)", email: "aiman@example.com", startDate: addDays(-24), endDate: addDays(96), projectId: HR, status: "Active", notes: "Strong in SQL, needs guidance on testing.", checklist: chk(7) },
+      { id: I2, name: "Nur Sofea", role: "Frontend", university: "UiTM", course: "Computer Science", email: "sofea@example.com", startDate: addDays(-3), endDate: addDays(150), projectId: JD, status: "Active", notes: "", checklist: chk(2) },
+    ],
+    notes: [
+      { id: uid(), title: "Sprint planning: points to raise", text: "", tag: "Meeting", pinned: true, projectId: null, createdAt: addDays(-1) + "T09:00:00.000Z",
+        items: [{ id: uid(), t: "Ask QA for the UAT date", done: false }, { id: uid(), t: "Payroll Run idempotency: who owns it?", done: false }, { id: uid(), t: "Share the new API naming guide", done: true }] },
+      { id: uid(), title: "Cache client list per tenant", text: "The Client Data page reads every zone on load. A short cache per tenant could cut it a lot.", tag: "Idea", pinned: true, projectId: null, createdAt: addDays(-3) + "T08:00:00.000Z", items: [] },
+      { id: uid(), title: "Renew staging SSL before the 20th", text: "", tag: "Reminder", pinned: false, projectId: null, createdAt: addDays(-2) + "T10:00:00.000Z", items: [] },
+      { id: uid(), title: "Aiman: show how to write unit tests for services", text: "He is fine with SQL. Pair for 30 minutes on testing next week.", tag: "Intern", pinned: false, projectId: HR, createdAt: addDays(-4) + "T03:00:00.000Z", items: [] },
     ],
     learningFolders: ["S1 - Foundation", "S2 - API & Data", "S3 - Security", "S4 - Architecture"].map((name) => ({ id: uid(), name })),
     links: [

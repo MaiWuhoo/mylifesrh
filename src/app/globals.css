@@ -38,3 +38,11 @@ textarea {
 .md pre { background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 13px; margin: 10px 0; }
 .md pre code { background: none; padding: 0; color: inherit; }
 .md a { color: #2563eb; text-decoration: underline; }
+
+/* Printing (HR summary → Save as PDF) */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .fade { animation: none; }
+}

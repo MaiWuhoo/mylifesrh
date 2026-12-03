@@ -12,10 +12,27 @@ import { VaultProvider } from "./providers/VaultProvider";
 import { Icon, type IconName } from "./ui";
 
 const NAV: [string, [IconName, string, string][]][] = [
-  ["Work", [["home", "/", "Home"], ["tasks", "/tasks", "Tasks"], ["projects", "/projects", "Projects"], ["clients", "/clients", "Client Data"], ["calendar", "/calendar", "Calendar"]]],
-  ["Growth", [["learning", "/learning", "Learning"], ["interns", "/interns", "Interns"]]],
+  ["Workspace", [["home", "/", "Home"], ["tasks", "/tasks", "Tasks"], ["projects", "/projects", "Projects"], ["clients", "/clients", "Client Data"], ["calendar", "/calendar", "Calendar"]]],
+  ["Growth", [["learning", "/learning", "Learning"], ["interns", "/interns", "Interns"], ["analytics", "/analytics", "Performance Analytics"]]],
+  ["Productivity", [["notes", "/notes", "Quick Notes"]]],
   ["References", [["links", "/links", "Links"]]],
 ];
+
+/** The DevNest mark: a </> in pink. */
+function Logo({ className = "h-8 w-8" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 40 40" className={className} fill="none" stroke="#ec4899" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13 12 5 20l8 8M27 12l8 8-8 8M23 8l-6 24" />
+    </svg>
+  );
+}
+function Wordmark({ dark = false, className = "" }: { dark?: boolean; className?: string }) {
+  return (
+    <span className={`font-bold tracking-tight ${dark ? "text-white" : "text-slate-900"} ${className}`}>
+      Dev<span className="text-pink-500">Nest</span>
+    </span>
+  );
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { mode, user, loading, error, signIn, startDemo } = useAuth();
@@ -25,7 +42,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (!user) {
     return (
       <Centered>
-        <h1 className="text-3xl font-bold tracking-tight text-pink-600">MyLifeSrh</h1>
+        <Logo className="mx-auto mb-2 h-12 w-12" />
+        <h1 className="text-3xl"><Wordmark /></h1>
+        <p className="text-xs font-medium uppercase tracking-wider text-slate-400">Mentor workspace</p>
         {mode === "firebase" ? (
           <>
             <p className="mt-1 text-sm text-slate-500">Sign in to continue.</p>
@@ -84,34 +103,34 @@ function Frame({ children }: { children: ReactNode }) {
       return !c;
     });
   };
-  const wide = pathname.startsWith("/clients");
 
   return (
     <>
-      <aside className={`fixed inset-y-0 left-0 z-30 hidden border-r border-pink-100 bg-white lg:block ${col ? "w-16" : "w-60"}`}>
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden bg-[#1e1b3a] lg:block print:!hidden ${col ? "w-16" : "w-64"}`}>
         <SideNav col={col} onToggle={toggle} />
       </aside>
-      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-pink-100 bg-white/95 px-3 backdrop-blur lg:hidden">
-        <button onClick={() => setDrawer(true)} aria-label="Open menu" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100">
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-3 bg-[#1e1b3a] px-3 lg:hidden print:hidden">
+        <button onClick={() => setDrawer(true)} aria-label="Open menu" className="flex h-10 w-10 items-center justify-center rounded-lg text-white hover:bg-white/10">
           <Icon name="menu" />
         </button>
-        <Link href="/" className="font-bold tracking-tight text-pink-600">
-          MyLifeSrh
+        <Link href="/" className="flex items-center gap-2">
+          <Logo className="h-7 w-7" />
+          <Wordmark dark className="text-lg" />
         </Link>
       </header>
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/30" onClick={() => setDrawer(false)} />
-          <aside className="fade absolute inset-y-0 left-0 w-64 bg-white shadow-xl">
-            <button onClick={() => setDrawer(false)} aria-label="Close menu" className="absolute right-2 top-3 flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100">
+          <aside className="fade absolute inset-y-0 left-0 w-64 bg-[#1e1b3a] shadow-xl">
+            <button onClick={() => setDrawer(false)} aria-label="Close menu" className="absolute right-2 top-4 flex h-8 w-8 items-center justify-center rounded-md text-slate-300 hover:bg-white/10">
               <Icon name="x" className="h-4 w-4" />
             </button>
             <SideNav col={false} />
           </aside>
         </div>
       )}
-      <div className={col ? "lg:pl-16" : "lg:pl-60"}>
-        <main className={`fade mx-auto ${wide ? "max-w-[1600px]" : "max-w-6xl"} px-4 py-6 lg:px-8`}>
+      <div className={`${col ? "lg:pl-16" : "lg:pl-64"} print:!pl-0`}>
+        <main className="fade mx-auto max-w-[1680px] px-4 py-6 lg:px-8 2xl:px-10 print:max-w-none print:!p-0">
           {error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">Database error: {error}. Check firestore.rules and the allowed email.</p>}
           {ready ? children : <p className="py-16 text-center text-sm text-slate-400">Loading your data…</p>}
         </main>
@@ -129,21 +148,31 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   return (
-    <div className="flex h-full flex-col">
-      <div className={`flex h-14 items-center border-b border-pink-50 ${col ? "justify-center" : "justify-between px-4"}`}>
-        <Link href="/" className={`font-bold tracking-tight text-pink-600 ${col ? "text-sm" : "text-lg"}`}>
-          {col ? "MLS" : "MyLifeSrh"}
+    <div className="relative flex h-full flex-col overflow-hidden text-[#e7e5f4]">
+      <svg viewBox="0 0 250 120" preserveAspectRatio="none" className="pointer-events-none absolute bottom-14 left-0 h-28 w-full" aria-hidden="true">
+        <path d="M0 90 C60 60 90 110 150 70 S230 40 250 50" fill="none" stroke="#ec4899" strokeOpacity=".5" strokeWidth="2" />
+        <path d="M0 100 C70 70 100 115 160 82 S230 60 250 64" fill="none" stroke="#a855f7" strokeOpacity=".4" strokeWidth="2" />
+      </svg>
+      <div className={`flex h-16 items-center ${col ? "justify-center" : "justify-between px-4"}`}>
+        <Link href="/" className="flex items-center gap-2.5" title="DevNest">
+          <Logo className={col ? "h-8 w-8" : "h-9 w-9"} />
+          {!col && (
+            <span className="flex flex-col leading-tight">
+              <Wordmark dark className="text-xl" />
+              <span className="text-[11px] text-[#b8b3d6]">Mentor Workspace</span>
+            </span>
+          )}
         </Link>
         {!col && onToggle && (
-          <button onClick={onToggle} aria-label="Collapse sidebar" className="hidden h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:flex">
+          <button onClick={onToggle} aria-label="Collapse sidebar" className="hidden h-8 w-8 items-center justify-center rounded-md text-[#b8b3d6] hover:bg-white/10 hover:text-white lg:flex">
             <Icon name="left" className="h-4 w-4" />
           </button>
         )}
       </div>
-      <nav className="flex-1 overflow-y-auto px-2 py-3">
+      <nav className="relative flex-1 overflow-y-auto px-3 py-2">
         {NAV.map(([group, items]) => (
-          <div key={group} className="mb-4">
-            {col ? <div className="mx-3 mb-2 border-t border-slate-100" /> : <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{group}</p>}
+          <div key={group} className="mb-2 border-t border-[#34305a] pt-2 first:border-t-0 first:pt-0">
+            {col ? <div className="h-1" /> : <p className="mb-1 px-3 pt-1 text-[11px] font-semibold uppercase tracking-wider text-[#c4bfe3]">{group}</p>}
             {items.map(([icon, href, label]) => {
               const on = active(href);
               const count = icon === "tasks" ? notDone : 0;
@@ -152,7 +181,7 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
                   key={href}
                   href={href}
                   title={label}
-                  className={`relative mb-0.5 flex min-h-[40px] items-center gap-3 rounded-lg text-sm ${col ? "justify-center px-0" : "px-3"} ${on ? "bg-pink-600 font-medium text-white shadow-sm shadow-pink-200" : "text-slate-600 hover:bg-pink-50 hover:text-pink-700"}`}
+                  className={`relative mb-0.5 flex min-h-[42px] items-center gap-3 rounded-xl text-[15px] ${col ? "justify-center px-0" : "px-3"} ${on ? "bg-pink-500 font-medium text-white shadow-lg shadow-pink-500/20" : "text-[#e7e5f4] hover:bg-white/10 hover:text-white"}`}
                 >
                   <Icon name={icon} />
                   {!col && <span className="flex-1 truncate">{label}</span>}
@@ -160,7 +189,7 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
                     (col ? (
                       <span className={`absolute right-2 top-2 h-2 w-2 rounded-full ${od ? "bg-red-500" : "bg-blue-500"}`} />
                     ) : (
-                      <span className={`rounded-full px-1.5 text-xs tabular-nums ${on ? "bg-white/20 text-white" : od ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-600"}`}>{count}</span>
+                      <span className={`rounded-full px-2 text-xs font-semibold tabular-nums ${on ? "bg-white/25 text-white" : od ? "bg-red-500 text-white" : "bg-[#7c3a8c] text-white"}`}>{count}</span>
                     ))}
                 </Link>
               );
@@ -168,9 +197,9 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
           </div>
         ))}
       </nav>
-      <div className="border-t border-pink-50 p-2">
+      <div className="relative border-t border-[#34305a] p-2">
         {demo && !col && (
-          <p className="mb-1 rounded-lg bg-amber-50 px-3 py-2 text-[11px] leading-snug text-amber-800">
+          <p className="mb-1 rounded-lg bg-amber-100 px-3 py-2 text-[11px] leading-snug text-amber-900">
             Demo mode, sample data in this browser.{" "}
             <button onClick={resetDemo} className="underline">
               Reset
@@ -178,11 +207,11 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
           </p>
         )}
         {col && onToggle && (
-          <button onClick={onToggle} title="Expand sidebar" aria-label="Expand sidebar" className="mb-1 hidden min-h-[40px] w-full items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 lg:flex">
+          <button onClick={onToggle} title="Expand sidebar" aria-label="Expand sidebar" className="mb-1 hidden min-h-[40px] w-full items-center justify-center rounded-lg text-[#b8b3d6] hover:bg-white/10 lg:flex">
             <Icon name="right" />
           </button>
         )}
-        <button onClick={signOut} title={mode === "demo" ? "Leave demo" : "Sign out"} className={`flex min-h-[40px] w-full items-center gap-3 rounded-lg text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-900 ${col ? "justify-center" : "px-3"}`}>
+        <button onClick={signOut} title={mode === "demo" ? "Leave demo" : "Sign out"} className={`flex min-h-[42px] w-full items-center gap-3 rounded-lg text-[15px] text-[#e7e5f4] hover:bg-white/10 hover:text-white ${col ? "justify-center" : "px-3"}`}>
           <Icon name="logout" />
           {!col && (mode === "demo" ? "Leave demo" : "Sign out")}
         </button>

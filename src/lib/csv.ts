@@ -37,3 +37,24 @@ export function parseCsv(text: string): string[][] {
 
 /** "E-ADUAN ACCESS TOKEN" → "EADUANACCESSTOKEN" */
 export const normHeader = (h: string) => h.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** Rows to CSV text (Excel opens it). Adds a BOM so Malay/UTF-8 text shows correctly. */
+export function toCsv(rows: (string | number | null | undefined)[][]) {
+  const cell = (v: string | number | null | undefined) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return "﻿" + rows.map((r) => r.map(cell).join(",")).join("\r\n");
+}
+
+/** Starts a browser download of a text file. */
+export function downloadText(name: string, text: string, type = "text/csv;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

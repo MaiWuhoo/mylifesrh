@@ -4,7 +4,7 @@ import { AuthProvider } from "@/components/providers/AuthProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MyLifeSrh",
+  title: "DevNest",
   description: "Tasks, projects, clients, learning and interns in one place",
 };
 
@@ -17,7 +17,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* eslint-disable-next-line @next/next/no-page-custom-font -- App Router root layout applies to every page */}
         <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
       </head>
-      <body className="min-h-full bg-[#fff7fa] text-slate-900">
+      <body className="min-h-full bg-[#fbf7fb] text-slate-900">
         <AuthProvider>
           <AppShell>{children}</AppShell>
         </AuthProvider>

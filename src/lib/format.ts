@@ -26,7 +26,24 @@ export const ago = (d?: string) => {
 };
 
 export const isActive = (t: Task) => t.status === "Active" || t.status === "In Progress";
-export const overdue = (t: Task) => t.status !== "Complete" && t.status !== "Backlog" && !!t.dueDate && t.dueDate < today();
+/** Waiting for your review counts as handed in, so it is not overdue. */
+export const overdue = (t: Task) => t.status !== "Complete" && t.status !== "Backlog" && t.status !== "In Review" && !!t.dueDate && t.dueDate < today();
+/** The day the work was handed in: the review submission, else the day it was completed. */
+export const deliveredOn = (t: Task) => (t.submittedAt || t.completedAt || "").slice(0, 10);
+/** null when there is no due date or it is not finished. */
+export const onTime = (t: Task) => (t.status !== "Complete" || !t.dueDate ? null : deliveredOn(t) <= t.dueDate);
+/** "Management › Zone" for a task's sub-module. */
+export function subLabel(projects: { id: string; modules: { name: string; subs: { id: string; name: string }[] }[] }[], t: Pick<Task, "projectId" | "subId">) {
+  if (!t.subId) return "";
+  for (const p of projects) {
+    if (t.projectId && p.id !== t.projectId) continue;
+    for (const m of p.modules) {
+      const s = m.subs.find((x) => x.id === t.subId);
+      if (s) return s.name ? `${m.name} › ${s.name}` : m.name;
+    }
+  }
+  return "";
+}
 
 const prioRank = { High: 0, Medium: 1, Low: 2 } as const;
 export const sortTasks = (a: Task, b: Task) => {
@@ -45,9 +62,11 @@ export const safeUrl = (u?: string) => (/^https?:\/\//i.test(u || "") ? (u as st
 export const stripProto = (u: string) => u.replace(/^https?:\/\//i, "").replace(/\/$/, "");
 
 /** Fill start/complete dates automatically when status changes. */
-export function withStatusDates<T extends Pick<Task, "status" | "startedAt" | "completedAt">>(t: T): T {
+export function withStatusDates<T extends Pick<Task, "status" | "startedAt" | "completedAt"> & { submittedAt?: string | null }>(t: T): T {
   const n = { ...t };
-  if (n.status === "In Progress" && !n.startedAt) n.startedAt = today();
+  if (n.status === "In Review") n.submittedAt = n.submittedAt || new Date().toISOString();
+  else if (n.status !== "Complete") n.submittedAt = null;
+  if ((n.status === "In Progress" || n.status === "In Review") && !n.startedAt) n.startedAt = today();
   if (n.status === "Complete") n.completedAt = n.completedAt || today();
   else n.completedAt = null;
   return n;
@@ -65,3 +84,15 @@ export const guessLinkType = (u: string) =>
           : /figma/i.test(u)
             ? "Figma"
             : "Other";
+
+const NAME_PREFIXES = new Set(["MUHAMMAD", "MUHAMAD", "MOHAMMAD", "MOHAMAD", "MOHAMMED", "MOHD", "MOHD.", "MUHD", "MUHD.", "MD", "MD.", "NUR", "NURUL", "NOOR", "NOR", "SITI", "WAN", "NIK", "TENGKU", "TUNKU", "RAJA", "SYED", "SHARIFAH", "AHMAD", "ABDUL", "ABD", "ABD.", "AB", "AB."]);
+const NAME_STOPS = new Set(["BIN", "BINTI", "BT", "BT.", "BINTE", "B.", "A/L", "A/P", "S/O", "D/O", "@"]);
+/** "MUHAMMAD AIMAN HAKIMI BIN AHMAD" → "Aiman"; uses the intern's own short name when set. */
+export function shortName(i: { name: string; nickname?: string }) {
+  if (i.nickname?.trim()) return i.nickname.trim();
+  const words = i.name.trim().split(/\s+/).filter(Boolean);
+  const stop = words.findIndex((w) => NAME_STOPS.has(w.toUpperCase()));
+  const own = stop > 0 ? words.slice(0, stop) : words;
+  const pick = own.find((w) => !NAME_PREFIXES.has(w.toUpperCase())) ?? own[own.length - 1] ?? "";
+  return pick ? pick[0].toUpperCase() + pick.slice(1).toLowerCase() : "";
+}

@@ -1,4 +1,4 @@
-export const TASK_STATUSES = ["Backlog", "Active", "In Progress", "On Hold", "Complete"] as const;
+export const TASK_STATUSES = ["Backlog", "Active", "In Progress", "In Review", "On Hold", "Complete"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const PRIORITIES = ["High", "Medium", "Low"] as const;
@@ -50,6 +50,21 @@ export interface TaskLink {
   url: string;
 }
 
+export const QUALITIES = ["Needs work", "Good", "Excellent"] as const;
+export type Quality = (typeof QUALITIES)[number];
+export interface CheckItem {
+  id: string;
+  t: string;
+  done: boolean;
+}
+export interface TaskComment {
+  id: string;
+  /** "mentor" = you; otherwise the intern id. */
+  by: string;
+  t: string;
+  at: string;
+}
+
 export interface Task extends Base {
   title: string;
   projectId: string | null;
@@ -61,6 +76,18 @@ export interface Task extends Base {
   completedAt: DateStr | null;
   links: TaskLink[];
   notes: string;
+  /** Sub-module this task belongs to (Project › Module › Sub). */
+  subId?: string | null;
+  /** Another task this one is waiting on. */
+  waitingOn?: string | null;
+  checklist?: CheckItem[];
+  /** When the intern sent it for review (status "In Review"). */
+  submittedAt?: string | null;
+  /** Your rating when you marked it complete. Goes into the HR summary. */
+  quality?: Quality | null;
+  /** How many times it was sent back. */
+  sentBack?: number;
+  comments?: TaskComment[];
 }
 
 export interface SubModule {
@@ -172,8 +199,37 @@ export interface OnboardingDoc extends Base {
   learningId: string | null;
 }
 
+export interface PortalPerms {
+  /** Move own tasks between To do / In progress. */
+  status: boolean;
+  /** Send own tasks for review. */
+  submit: boolean;
+  /** Comment and add links on own tasks. */
+  comment: boolean;
+  /** Add tasks for themselves. */
+  ownTasks: boolean;
+  /** See team-mates' tasks on the same project (read only). */
+  seeTeam: boolean;
+}
+/** What an intern can see and do in the DevNest Intern Portal. */
+export interface PortalAccess {
+  status: "off" | "active" | "revoked";
+  /** The Google account they sign in with. */
+  email: string;
+  since?: string | null;
+  revokedAt?: string | null;
+  /** Project links NOT shown to the intern (ids). Everything else is shown. */
+  hiddenLinks: string[];
+  /** Learning folders shared with the intern (names). */
+  learningFolders: string[];
+  showOnboarding: boolean;
+  perms: PortalPerms;
+}
+
 export interface Intern extends Base {
   name: string;
+  /** Short name shown on task cards, calendar and chips. Falls back to a guess from `name`. */
+  nickname?: string;
   university: string;
   course: string;
   email: string;
@@ -183,6 +239,11 @@ export interface Intern extends Base {
   status: string;
   notes: string;
   checklist: Record<string, boolean>;
+  /** Backend / Frontend / Full-stack… shown next to the project. */
+  role?: string;
+  /** Your comment for the HR summary. */
+  mentorComment?: string;
+  portal?: PortalAccess;
 }
 
 export interface LinkItem extends Base {
@@ -191,6 +252,26 @@ export interface LinkItem extends Base {
   url: string;
   projectId: string | null;
   notes: string;
+}
+
+export const NOTE_TAGS = ["Meeting", "Idea", "Reminder", "Intern"] as const;
+export interface NoteItem {
+  id: string;
+  t: string;
+  done: boolean;
+  /** Set once the line was turned into a task. */
+  taskId?: string | null;
+}
+/** A quick note: a line or two, an optional checklist. */
+export interface Note extends Base {
+  title: string;
+  text: string;
+  tag: string;
+  pinned: boolean;
+  items: NoteItem[];
+  projectId: string | null;
+  /** Set once the whole note was turned into a task. */
+  taskId?: string | null;
 }
 
 export interface VaultMeta {
@@ -209,8 +290,9 @@ export interface Collections {
   onboarding: OnboardingDoc;
   interns: Intern;
   links: LinkItem;
+  notes: Note;
 }
 export type CollectionName = keyof Collections;
-export const COLLECTIONS: CollectionName[] = ["tasks", "projects", "clients", "events", "learnings", "learningFolders", "onboarding", "interns", "links"];
+export const COLLECTIONS: CollectionName[] = ["tasks", "projects", "clients", "events", "learnings", "learningFolders", "onboarding", "interns", "links", "notes"];
 
 export type Db = { [K in CollectionName]: Collections[K][] };

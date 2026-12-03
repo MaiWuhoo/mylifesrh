@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { fmtShort, iso, today } from "@/lib/format";
+import { fmtShort, iso, shortName, today } from "@/lib/format";
 import { C } from "@/lib/styles";
 import { EVENT_TYPES, type CalEvent, type Db } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
@@ -27,8 +27,8 @@ export function eventsOn(db: Db, d: string): Ev[] {
   db.tasks.filter((t) => t.dueDate === d).forEach((t) => out.push({ key: "t" + t.id, taskId: t.id, label: t.title, done: t.status === "Complete", cls: C.status[t.status] + (t.status === "Complete" ? " line-through opacity-60" : ""), sub: "Task due" + (pn(t.projectId) ? ` · ${pn(t.projectId)}` : "") }));
   db.projects.filter((p) => p.milestoneDate === d && p.nextMilestone).forEach((p) => out.push({ key: "m" + p.id, href: `/projects/${p.id}`, label: `◆ ${p.nextMilestone}`, cls: "bg-purple-100 text-purple-800", sub: `Milestone · ${p.name}` }));
   db.interns.forEach((i) => {
-    if (i.startDate === d) out.push({ key: "is" + i.id, href: `/interns/${i.id}`, label: `Internship starts: ${i.name}`, cls: "bg-teal-100 text-teal-800", sub: "Intern" });
-    if (i.endDate === d) out.push({ key: "ie" + i.id, href: `/interns/${i.id}`, label: `Internship ends: ${i.name}`, cls: "bg-teal-100 text-teal-800", sub: "Intern" });
+    if (i.startDate === d) out.push({ key: "is" + i.id, href: `/interns/${i.id}`, label: `Internship starts: ${shortName(i)}`, cls: "bg-teal-100 text-teal-800", sub: "Intern" });
+    if (i.endDate === d) out.push({ key: "ie" + i.id, href: `/interns/${i.id}`, label: `Internship ends: ${shortName(i)}`, cls: "bg-teal-100 text-teal-800", sub: "Intern" });
   });
   db.events
     .filter((e) => e.date === d)
@@ -106,18 +106,18 @@ export function CalendarBoard({ readOnly }: { readOnly?: boolean }) {
           <div className="flex items-center gap-1">
             <Btn variant="ghost" aria-label="Previous month" onClick={() => setCal(new Date(y, m - 1, 1))}>‹</Btn>
             <Btn variant="ghost" aria-label="Next month" onClick={() => setCal(new Date(y, m + 1, 1))}>›</Btn>
-            <h2 className="ml-1 font-semibold">{cal.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2>
+            <h2 className="ml-1 text-lg font-semibold">{cal.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</h2>
           </div>
           <Btn variant="outline" onClick={() => { const d = new Date(); setCal(new Date(d.getFullYear(), d.getMonth(), 1)); setSel(today()); }}>Today</Btn>
         </div>
         <div className="grid grid-cols-7 text-center text-xs font-medium text-slate-500">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="py-1">{d}</div>)}</div>
-        <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200">
+        <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-[#efe8f2] bg-[#efe8f2]">
           {cells.map((d, i) => {
             if (!d) return <div key={"x" + i} className="min-h-[56px] bg-slate-50/70 sm:min-h-[92px]" />;
             const ev = eventsOn(db, d);
             return (
               <button key={d} onClick={() => setSel(d)} className={`flex min-h-[56px] flex-col gap-1 bg-white p-1 text-left hover:bg-pink-50/60 sm:min-h-[92px] sm:p-1.5 ${d === sel ? "ring-2 ring-inset ring-pink-500" : ""}`}>
-                <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs ${d === t ? "bg-pink-600 font-semibold text-white" : "text-slate-600"}`}>{+d.slice(8)}</span>
+                <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs ${d === t ? "bg-pink-500 font-semibold text-white" : "text-slate-600"}`}>{+d.slice(8)}</span>
                 <span className="hidden flex-col gap-0.5 sm:flex">
                   {ev.slice(0, 3).map((e) => <span key={e.key} className={`truncate rounded px-1 py-0.5 text-[11px] font-medium ${e.cls}`}>{e.label}</span>)}
                   {ev.length > 3 && <span className="px-1 text-[11px] text-slate-500">+{ev.length - 3} more</span>}
@@ -131,7 +131,7 @@ export function CalendarBoard({ readOnly }: { readOnly?: boolean }) {
       </Card>
       <Card>
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="font-semibold">{sel === t ? "Today" : fmtShort(sel)}</h2>
+          <h2 className="text-lg font-semibold">{sel === t ? "Today" : fmtShort(sel)}</h2>
           {!readOnly && <Btn variant="ghost" onClick={() => openEvent(undefined, sel)}>+ Event</Btn>}
         </div>
         {selEvents.length ? (

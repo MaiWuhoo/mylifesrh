@@ -13,6 +13,8 @@ const ICONS = {
   learning: <path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5zM4 19.5A1.5 1.5 0 0 0 5.5 21H20" />,
   interns: <path d="M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.5 3.6 5.2" />,
   links: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
+  analytics: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
+  notes: (<><path d="M5 3h10l4 4v14H5z" /><path d="M15 3v4h4M9 12h6M9 16h4" /></>),
   logout: <path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15M10 16l-4-4 4-4M6 12h10" />,
   left: <path d="m15 6-6 6 6 6" />,
   right: <path d="m9 6 6 6-6 6" />,
@@ -34,7 +36,7 @@ export const Badge = ({ className = "", children }: { className?: string; childr
 );
 
 export const Card = ({ children, className = "" }: { children: ReactNode; className?: string }) => (
-  <div className={`rounded-xl border border-pink-100 bg-white p-4 shadow-sm ${className}`}>{children}</div>
+  <div className={`rounded-2xl border border-[#f1e4ef] bg-white p-4 ${className}`}>{children}</div>
 );
 
 type BtnVariant = "primary" | "ghost" | "danger" | "outline";
@@ -49,7 +51,7 @@ export function Btn({ variant = "primary", className = "", ...p }: ButtonHTMLAtt
     <button
       type="button"
       {...p}
-      className={`min-h-[40px] whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-50 ${BTN[variant]} ${className}`}
+      className={`min-h-[40px] whitespace-nowrap rounded-xl px-3.5 py-1.5 text-sm font-medium disabled:opacity-50 ${BTN[variant]} ${className}`}
     />
   );
 }
@@ -104,22 +106,56 @@ export const Bar = ({ pct, cls = "bg-pink-500", h = "h-2" }: { pct: number; cls?
   </div>
 );
 
-export function PageHead({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
+/** Page banner: soft pink panel, title with a pink underscore, actions on the right. */
+export function PageHead({ title, sub, crumb, children, below }: { title: ReactNode; sub?: ReactNode; crumb?: ReactNode; children?: ReactNode; below?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-bold">{title}</h1>
-        {sub && <p className="text-sm text-slate-500">{sub}</p>}
+    <section className="rounded-[20px] bg-[#fdf0f7] px-5 py-5 sm:px-7">
+      {crumb && <div className="mb-2 text-sm text-slate-600">{crumb}</div>}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[26px] font-bold leading-tight text-[#1e1b3a] sm:text-3xl">
+            {title}
+            <span className="text-pink-500">_</span>
+          </h1>
+          {sub && <p className="mt-1.5 text-[15px] text-[#4b4769]">{sub}</p>}
+        </div>
+        {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
       </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      {below && <div className="mt-4">{below}</div>}
+    </section>
+  );
+}
+
+/** Segmented control (dark pill for the picked option). */
+export function Seg<T extends string>({ value, onChange, options, label, accent = false }: { value: T; onChange: (v: T) => void; options: readonly (T | readonly [T, string])[]; label: string; accent?: boolean }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex rounded-xl border border-[#f3d3e6] bg-white p-[3px]">
+      {options.map((o) => {
+        const [v, l] = Array.isArray(o) ? o : [o, o];
+        const on = v === value;
+        return (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(v as T)}
+            className={`min-h-[36px] whitespace-nowrap rounded-[9px] px-3.5 text-[13px] ${on ? (accent ? "bg-pink-500 font-medium text-white" : "bg-[#1e1b3a] font-medium text-white") : "text-[#1e1b3a] hover:bg-pink-50"}`}
+          >
+            {l}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-export function SecHead({ title, right }: { title: ReactNode; right?: ReactNode }) {
+export function SecHead({ title, right, icon }: { title: ReactNode; right?: ReactNode; icon?: IconName }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
-      <h2 className="font-semibold">{title}</h2>
+      <h2 className="flex items-center gap-2.5 text-lg font-semibold">
+        {icon && <span className="text-pink-500"><Icon name={icon} className="h-[22px] w-[22px]" /></span>}
+        {title}
+      </h2>
       {right}
     </div>
   );
@@ -127,7 +163,7 @@ export function SecHead({ title, right }: { title: ReactNode; right?: ReactNode 
 
 export function Select({ value, onChange, options, className = "", ...rest }: { value: string; onChange: (v: string) => void; options: (string | [string, string])[]; className?: string; "aria-label"?: string }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={`rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm ${className}`} {...rest}>
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={`min-h-[40px] rounded-xl border border-[#ece6f0] bg-white px-3 py-2 text-sm ${className}`} {...rest}>
       {options.map((o) => {
         const [v, l] = Array.isArray(o) ? o : [o, o];
         return (

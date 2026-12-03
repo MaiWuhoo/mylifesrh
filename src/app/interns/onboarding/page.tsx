@@ -12,8 +12,7 @@ export default function OnboardingPage() {
   const groups = ONB_STAGES.map((st) => [st, db.onboarding.filter((o) => o.stage === st)] as const).filter(([, it]) => it.length);
   return (
     <div className="space-y-4">
-      <PageHead title="Interns"><Btn onClick={() => openDoc()}>+ Document</Btn></PageHead>
-      <InternTabs active="onboarding" />
+      <PageHead title="Onboarding Docs" sub="What every new intern reads, week by week" below={<InternTabs active="onboarding" />}><Btn onClick={() => openDoc()}>+ Document</Btn></PageHead>
       <p className="text-sm text-slate-500">
         Backend onboarding material by stage. Documents marked <b>Required</b> become a checklist in each intern&apos;s profile. You can also link straight to your Backend Learning notes.
       </p>

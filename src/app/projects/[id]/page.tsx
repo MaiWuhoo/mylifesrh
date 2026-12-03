@@ -9,8 +9,8 @@ import { useUi } from "@/components/providers/UiProvider";
 import { useVault } from "@/components/providers/VaultProvider";
 import { SecretCell, VaultBar } from "@/components/secrets";
 import { FormActions, TaskRow, useTaskActions } from "@/components/tasks";
-import { Badge, Btn, Card, Empty, Field, inputCls, LK, SecHead, UrlText } from "@/components/ui";
-import { daysLeft, fmt, isActive, overdue, plural, sortTasks, uid } from "@/lib/format";
+import { Badge, Btn, Card, Empty, Field, inputCls, LK, PageHead, SecHead, UrlText } from "@/components/ui";
+import { daysLeft, fmt, isActive, overdue, plural, shortName, sortTasks, uid } from "@/lib/format";
 import { C } from "@/lib/styles";
 import { ENVS, PLINK_GROUPS, type Credential, type Module, type Project, type ProjectLink, type SubModule } from "@/lib/types";
 
@@ -120,25 +120,24 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link href="/projects" className="text-sm text-slate-500 hover:text-slate-900">← All projects</Link>
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold">{p.name}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Badge className={C.role[p.role]}>{p.role}</Badge>
-              <Badge className={C.phase[p.phase]}>{p.phase}</Badge>
-              <button onClick={() => openVersion(p)} className="inline-flex items-center gap-2 rounded-full bg-white px-2 py-0.5 text-xs ring-1 ring-slate-200 hover:bg-slate-50">
-                <span className="text-slate-500">Live</span><code className="font-mono text-slate-800">{p.versionLive || "—"}</code>
-                <span className="text-slate-300">|</span>
-                <span className="text-slate-500">Staging</span><code className="font-mono text-slate-800">{p.versionStaging || "—"}</code>
-              </button>
-              {its.map((i) => <Link key={i.id} href={`/interns/${i.id}`} className="inline-flex rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-800 ring-1 ring-teal-200 hover:underline">Intern: {i.name}</Link>)}
-            </div>
+      <PageHead
+        title={p.name}
+        crumb={<><Link href="/projects" className="hover:underline">Projects</Link> <span className="text-[#c4bfe3]">/</span> <b className="text-[#1e1b3a]">{p.name}</b></>}
+        below={
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <Badge className={C.role[p.role]}>{p.role}</Badge>
+            <Badge className={C.phase[p.phase]}>{p.phase}</Badge>
+            <button onClick={() => openVersion(p)} title="Update version" className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 hover:bg-pink-50">
+              <span className="text-slate-500">Live</span><code className="font-mono font-semibold text-slate-800">{p.versionLive || "—"}</code>
+              <span className="text-slate-300">|</span>
+              <span className="text-slate-500">Staging</span><code className="font-mono font-semibold text-slate-800">{p.versionStaging || "—"}</code>
+            </button>
+            {its.map((i) => <Link key={i.id} href={`/interns/${i.id}`} className="inline-flex rounded-full bg-teal-50 px-3 py-1 font-medium text-teal-800 ring-1 ring-teal-200 hover:underline" title={i.name}>Intern: {shortName(i)}</Link>)}
           </div>
-          <Btn variant="outline" onClick={() => openProject(p, deleteProject)}>Edit project</Btn>
-        </div>
-      </div>
+        }
+      >
+        <Btn variant="outline" onClick={() => openProject(p, deleteProject)}>Edit project</Btn>
+      </PageHead>
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
@@ -161,7 +160,7 @@ export default function ProjectDetailPage() {
 
       {/* Project links */}
       <section>
-        <SecHead title="Project Links" right={<Btn variant="outline" onClick={() => openLink()}>+ Link</Btn>} />
+        <SecHead icon="links" title="Project Links" right={<Btn variant="outline" onClick={() => openLink()}>+ Link</Btn>} />
         <Card className="overflow-hidden p-0">
           {groups.length ? (
             <div className="overflow-x-auto">
@@ -217,7 +216,7 @@ export default function ProjectDetailPage() {
 
       {/* Modules */}
       <section>
-        <SecHead title="Modules" right={<Btn variant="outline" onClick={() => openModule()}>+ Module</Btn>} />
+        <SecHead icon="projects" title="Modules" right={<Btn variant="outline" onClick={() => openModule()}>+ Module</Btn>} />
         <Card className="overflow-hidden p-0">
           {p.modules.length ? (
             <div className="overflow-x-auto">
@@ -268,7 +267,7 @@ export default function ProjectDetailPage() {
       </section>
 
       <section>
-        <SecHead title="Project Tasks" right={<Btn variant="outline" onClick={() => openTask(undefined, { projectId: p.id })}>+ Task</Btn>} />
+        <SecHead icon="tasks" title="Project Tasks" right={<Btn variant="outline" onClick={() => openTask(undefined, { projectId: p.id })}>+ Task</Btn>} />
         <Card className="py-1">{ts.length ? <ul className="divide-y divide-slate-100">{ts.map((t) => <TaskRow key={t.id} task={t} showProject={false} />)}</ul> : <Empty>No tasks for this project.</Empty>}</Card>
       </section>
     </div>

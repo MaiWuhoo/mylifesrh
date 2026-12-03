@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { daysLeft, dueLabel, fmt, guessLinkType, overdue, plural, safeUrl, withStatusDates } from "@/lib/format";
+import { daysLeft, dueLabel, fmt, guessLinkType, overdue, plural, safeUrl, shortName, subLabel, uid, withStatusDates } from "@/lib/format";
 import { C, TL_SHORT } from "@/lib/styles";
-import { PRIORITIES, TASK_LINK_TYPES, TASK_STATUSES, type Task, type TaskLink, type TaskLinkType, type TaskStatus } from "@/lib/types";
+import { PRIORITIES, TASK_LINK_TYPES, TASK_STATUSES, type CheckItem, type Task, type TaskLink, type TaskLinkType, type TaskStatus } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
 import { useUi } from "./providers/UiProvider";
 import { Badge, Btn, Field, Icon, inputCls } from "./ui";
@@ -14,7 +14,7 @@ export function useTaskActions() {
   const { openModal, closeModal, toast, confirm } = useUi();
   const setStatus = async (t: Task, status: TaskStatus) => {
     const n = withStatusDates({ ...t, status });
-    await patch("tasks", t.id, { status: n.status, startedAt: n.startedAt, completedAt: n.completedAt });
+    await patch("tasks", t.id, { status: n.status, startedAt: n.startedAt, completedAt: n.completedAt, submittedAt: n.submittedAt ?? null });
   };
   const openTask = (task?: Task, preset: Partial<Task> = {}) =>
     openModal(
@@ -40,7 +40,7 @@ export function useTaskActions() {
           toast(task ? "Saved" : "Task added");
         }}
       />,
-      { title: task ? "Edit task" : "New task" },
+      { title: task ? "Edit task" : preset.internId ? `Assign a task to ${shortName(db.interns.find((i) => i.id === preset.internId) ?? { name: "intern" })}` : "New task" },
     );
   return { setStatus, openTask, db };
 }
@@ -57,7 +57,13 @@ function TaskForm({ task, preset, onSave, onCancel, onDelete }: { task?: Task; p
     dueDate: o.dueDate ?? "",
     startedAt: o.startedAt ?? "",
     notes: o.notes ?? "",
+    subId: o.subId ?? "",
+    waitingOn: o.waitingOn ?? "",
   });
+  const [check, setCheck] = useState<CheckItem[]>(o.checklist ?? []);
+  const proj = db.projects.find((p) => p.id === f.projectId);
+  const subs = proj ? proj.modules.flatMap((m) => m.subs.map((s) => [s.id, s.name ? `${m.name} › ${s.name}` : m.name] as const)) : [];
+  const waitOpts = db.tasks.filter((t) => t.id !== task?.id && t.status !== "Complete" && (!f.projectId || t.projectId === f.projectId));
   const [links, setLinks] = useState<TaskLink[]>(o.links?.length ? o.links : [{ type: "OpenProject", url: "" }]);
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((s) => ({ ...s, [k]: v }));
@@ -75,7 +81,11 @@ function TaskForm({ task, preset, onSave, onCancel, onDelete }: { task?: Task; p
       dueDate: f.dueDate || null,
       startedAt: f.startedAt || null,
       completedAt: task?.completedAt ?? null,
+      submittedAt: task?.submittedAt ?? null,
       notes: f.notes.trim(),
+      subId: subs.some(([id]) => id === f.subId) ? f.subId : null,
+      waitingOn: f.waitingOn || null,
+      checklist: check.map((c) => ({ ...c, t: c.t.trim() })).filter((c) => c.t),
       links: links.map((l) => ({ ...l, url: l.url.trim() })).filter((l) => l.url),
     });
     try {
@@ -92,19 +102,36 @@ function TaskForm({ task, preset, onSave, onCancel, onDelete }: { task?: Task; p
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Project">
-          <select className={inputCls} value={f.projectId} onChange={(e) => set("projectId", e.target.value)}>
+          <select className={inputCls} value={f.projectId} onChange={(e) => { set("projectId", e.target.value); set("subId", ""); }}>
             <option value="">— None —</option>
             {db.projects.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </select>
         </Field>
-        <Field label="Intern">
+        <Field label="Assign to">
           <select className={inputCls} value={f.internId} onChange={(e) => set("internId", e.target.value)}>
-            <option value="">— Me —</option>
-            {db.interns.map((i) => (
-              <option key={i.id} value={i.id}>{i.name}</option>
+            <option value="">Myself</option>
+            {db.interns.filter((i) => i.status === "Active" || i.id === f.internId).map((i) => (
+              <option key={i.id} value={i.id}>{shortName(i)}{i.role ? ` (${i.role})` : ""}</option>
             ))}
+          </select>
+        </Field>
+        {subs.length > 0 && (
+          <Field label="Sub-module">
+            <select className={inputCls} value={f.subId} onChange={(e) => set("subId", e.target.value)}>
+              <option value="">— None —</option>
+              {subs.map(([id, l]) => <option key={id} value={id}>{l}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label="Waiting on">
+          <select className={inputCls} value={f.waitingOn} onChange={(e) => set("waitingOn", e.target.value)}>
+            <option value="">Nothing</option>
+            {waitOpts.map((t) => {
+              const who = db.interns.find((i) => i.id === t.internId);
+              return <option key={t.id} value={t.id}>{t.title} ({who ? shortName(who) : "Me"})</option>;
+            })}
           </select>
         </Field>
         <Field label="Status">
@@ -157,11 +184,40 @@ function TaskForm({ task, preset, onSave, onCancel, onDelete }: { task?: Task; p
           + Add link
         </button>
       </div>
-      <Field label="Notes">
+      <Field label={f.internId ? "Description (the intern sees this)" : "Notes"}>
         <textarea className={inputCls} rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
       </Field>
+      <ChecklistEditor items={check} onChange={setCheck} />
       <FormActions busy={busy} onCancel={onCancel} onDelete={onDelete} />
     </form>
+  );
+}
+
+function ChecklistEditor({ items, onChange }: { items: CheckItem[]; onChange: (v: CheckItem[]) => void }) {
+  const [draft, setDraft] = useState("");
+  const addItem = () => {
+    const t = draft.trim();
+    if (!t) return;
+    onChange([...items, { id: uid(), t, done: false }]);
+    setDraft("");
+  };
+  return (
+    <div>
+      <span className="mb-1 block text-xs font-medium text-slate-600">Checklist {items.length > 0 && <span className="text-slate-400">· {items.filter((c) => c.done).length}/{items.length}</span>}</span>
+      <ul className="space-y-1">
+        {items.map((c) => (
+          <li key={c.id} className="flex min-h-[36px] items-center gap-2">
+            <input type="checkbox" checked={c.done} aria-label={`Done: ${c.t}`} onChange={(e) => onChange(items.map((x) => (x.id === c.id ? { ...x, done: e.target.checked } : x)))} className="h-4 w-4 flex-none accent-pink-600" />
+            <input value={c.t} aria-label="Checklist item" onChange={(e) => onChange(items.map((x) => (x.id === c.id ? { ...x, t: e.target.value } : x)))} className={`min-w-0 flex-1 rounded-md px-2 py-1 text-sm hover:bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pink-100 ${c.done ? "text-slate-400 line-through" : ""}`} />
+            <button type="button" aria-label="Remove item" onClick={() => onChange(items.filter((x) => x.id !== c.id))} className="h-8 w-8 flex-none rounded-lg text-slate-400 hover:bg-slate-100 hover:text-red-600">✕</button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1 flex gap-2">
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addItem(); } }} placeholder="Add an item and press Enter" className={`${inputCls} min-w-0 flex-1`} />
+        <Btn variant="outline" onClick={addItem}>Add</Btn>
+      </div>
+    </div>
   );
 }
 
@@ -223,7 +279,7 @@ export function TaskRow({ task, showProject = true }: { task: Task; showProject?
         </button>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           {p && showProject && <Link href={`/projects/${p.id}`} className="hover:underline">{p.name}</Link>}
-          {it && <Link href={`/interns/${it.id}`} className="rounded-full bg-teal-50 px-2 py-0.5 font-medium text-teal-800 ring-1 ring-teal-200 hover:underline">Intern: {it.name.split(" ")[0]}</Link>}
+          {it && <Link href={`/interns/${it.id}`} className="rounded-full bg-teal-50 px-2 py-0.5 font-medium text-teal-800 ring-1 ring-teal-200 hover:underline">Intern: {shortName(it)}</Link>}
           <Badge className={C.prio[task.priority]}>{task.priority}</Badge>
           {task.notes && <span className="truncate">· {task.notes}</span>}
           <LinkChips task={task} />
@@ -234,7 +290,11 @@ export function TaskRow({ task, showProject = true }: { task: Task; showProject?
           {task.dueDate ? fmt(task.dueDate) : "No due date"}
           {lbl && ` · ${lbl}`}
         </span>
-        <StatusSelect task={task} />
+        {task.status === "In Review" && it ? (
+          <Link href={`/interns/review/${task.id}`} className="rounded-lg bg-pink-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-pink-600">Review →</Link>
+        ) : (
+          <StatusSelect task={task} />
+        )}
       </div>
     </li>
   );
@@ -247,6 +307,9 @@ export function TaskCard({ task }: { task: Task }) {
   const done = task.status === "Complete";
   const od = overdue(task);
   const l = daysLeft(task.dueDate);
+  const sub = subLabel(db.projects, task);
+  const wait = task.waitingOn ? db.tasks.find((x) => x.id === task.waitingOn && x.status !== "Complete") : undefined;
+  const ck = task.checklist ?? [];
   const due = !task.dueDate ? "" : done ? fmt(task.dueDate) : l! < 0 ? `${-l!} ${plural(-l!, "day")} overdue` : l === 0 ? "Due today" : l === 1 ? "Due tomorrow" : fmt(task.dueDate);
   return (
     <div
@@ -255,24 +318,40 @@ export function TaskCard({ task }: { task: Task }) {
         e.dataTransfer.setData("text/plain", task.id);
         e.dataTransfer.effectAllowed = "move";
       }}
-      className={`group relative cursor-grab overflow-hidden rounded-xl border border-pink-100 bg-white p-3 pl-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-pink-100 active:cursor-grabbing ${done ? "opacity-70" : ""}`}
+      className={`group relative cursor-grab overflow-hidden rounded-[14px] border border-[#ece6f0] bg-white p-3 pl-4 transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-pink-100 active:cursor-grabbing ${done ? "opacity-70" : ""}`}
     >
       <span className={`absolute inset-y-0 left-0 w-1 ${C.prioBar[task.priority] || "bg-slate-300"}`} title={`Priority: ${task.priority}`} />
-      {p && <Link href={`/projects/${p.id}`} className="mb-1 block truncate text-[11px] font-semibold uppercase tracking-wide text-pink-600 hover:underline">{p.name}</Link>}
+      <span className="mb-1 flex items-center gap-1.5">
+        {p && <Link href={`/projects/${p.id}`} className="truncate text-[11px] font-bold uppercase tracking-wide text-pink-700 hover:underline">{p.name}</Link>}
+        {task.status === "In Review" && it && <Link href={`/interns/review/${task.id}`} className="ml-auto rounded-md bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-pink-600">REVIEW</Link>}
+      </span>
+      {sub && <span className="mb-1 block truncate text-[11px] text-slate-500">{sub}</span>}
       <button onClick={() => openTask(task)} className={`block w-full text-left text-sm font-medium leading-snug hover:underline ${done ? "text-slate-400 line-through" : ""}`}>
         {task.title}
       </button>
       {task.notes && <p className="mt-1 line-clamp-2 text-xs text-slate-500">{task.notes}</p>}
+      {wait && <p className="mt-1.5 truncate rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800" title={wait.title}>⏳ Waiting on: {wait.title}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {ck.length > 0 && <span className="rounded-md bg-[#f4f2f8] px-1.5 py-0.5 text-[11px] font-semibold text-[#4b4769]">☑ {ck.filter((c) => c.done).length}/{ck.length}</span>}
+        {(task.sentBack ?? 0) > 0 && <span className="rounded-md bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-700" title="Times sent back">↩ {task.sentBack}</span>}
         <Badge className={C.prio[task.priority]}>{task.priority}</Badge>
-        {it && <Link href={`/interns/${it.id}`} className="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-800 ring-1 ring-teal-200 hover:underline">{it.name.split(" ")[0]}</Link>}
         <LinkChips task={task} short />
       </div>
-      <div className="mt-2 flex items-center justify-between gap-2 border-t border-pink-50 pt-2">
+      <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#f4eef3] pt-2">
         <span className={`inline-flex items-center gap-1 text-xs ${od ? "font-semibold text-red-600" : l === 0 || l === 1 ? "font-medium text-amber-700" : "text-slate-500"}`}>
           {task.dueDate ? (<><Icon name="calendar" className="h-3.5 w-3.5" />{due}</>) : <span className="text-slate-300">No due date</span>}
         </span>
-        <span className="sm:hidden"><StatusSelect task={task} small /></span>
+        <span className="ml-auto flex items-center gap-2">
+          <span className="sm:hidden"><StatusSelect task={task} small /></span>
+          {it ? (
+            <Link href={`/interns/${it.id}`} title={it.name} className="flex h-7 max-w-[120px] items-center gap-1.5 rounded-full bg-teal-50 py-0.5 pl-0.5 pr-2 text-xs font-medium text-teal-800 ring-1 ring-teal-200 hover:underline">
+              <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-teal-600 text-[11px] font-bold text-white">{shortName(it).charAt(0).toUpperCase()}</span>
+              <span className="truncate">{shortName(it)}</span>
+            </Link>
+          ) : (
+            <span title="Your task" className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1e1b3a] text-[10px] font-bold text-white">Me</span>
+          )}
+        </span>
       </div>
     </div>
   );
