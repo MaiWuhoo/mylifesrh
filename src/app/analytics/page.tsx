@@ -6,7 +6,7 @@ import { useState } from "react";
 import { sortProjects } from "@/components/projects";
 import { useData } from "@/components/providers/DataProvider";
 import { Card, Empty, PageHead, Seg } from "@/components/ui";
-import { daysLeft, deliveredOn, fmt, overdue, shortName, today } from "@/lib/format";
+import { daysLeft, deliveredOn, fmt, onProject, overdue, shortName, today } from "@/lib/format";
 import type { Task } from "@/lib/types";
 
 const PERIODS = [["4W", "4 weeks"], ["12W", "12 weeks"], ["6M", "6 months"], ["Y", "12 months"]] as const;
@@ -178,7 +178,7 @@ export default function AnalyticsPage() {
                 <tbody>
                   {projects.map((x) => {
                     const xs = stats(db.tasks.filter((t) => t.projectId === x.id), from, to);
-                    const its = db.interns.filter((i) => i.projectId === x.id && i.status === "Active");
+                    const its = db.interns.filter((i) => onProject(i, x.id) && i.status === "Active");
                     return (
                       <tr key={x.id} onClick={() => setProj(x.id)} className="cursor-pointer border-t border-[#f4eef3] hover:bg-pink-50/50">
                         <td className="px-5 py-3"><button onClick={() => setProj(x.id)} className="font-semibold hover:underline">{x.name}</button><span className="block text-xs text-slate-500">{x.phase}</span></td>

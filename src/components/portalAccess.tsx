@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { fmt, shortName, today } from "@/lib/format";
+import { fmt, projectIdsOf, shortName, today } from "@/lib/format";
 import type { Intern, PortalAccess, PortalPerms } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
 import { useUi } from "./providers/UiProvider";
@@ -56,6 +56,24 @@ function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: 
   );
 }
 
+function NoteCard({ i }: { i: Intern }) {
+  const { patch } = useData();
+  const { toast } = useUi();
+  const [v, setV] = useState<string | null>(null);
+  const val = v ?? i.portalNote ?? "";
+  const name = shortName(i);
+  return (
+    <Card className="p-5">
+      <Head icon={ICON.mail} title={`Note to ${name}`} sub="Shown on their portal home as “Note from your mentor”. Leave empty to hide it." />
+      <textarea rows={3} className={inputCls} value={val} onChange={(e) => setV(e.target.value)} placeholder="e.g. Good job on the Books API. Next week we start pagination." />
+      <div className="mt-2 flex items-center justify-end gap-3">
+        {i.portalNoteAt && <span className="text-xs text-slate-400">Last updated {fmt(i.portalNoteAt.slice(0, 10))}</span>}
+        <button disabled={v === null || v === (i.portalNote ?? "")} onClick={async () => { await patch("interns", i.id, { portalNote: val.trim(), portalNoteAt: new Date().toISOString() }); setV(null); toast("Note saved"); }} className="min-h-[40px] rounded-xl bg-[#1e1b3a] px-4 text-sm font-medium text-white disabled:opacity-40">Save note</button>
+      </div>
+    </Card>
+  );
+}
+
 export function PortalAccessTab({ i }: { i: Intern }) {
   const { db, patch } = useData();
   const { toast, confirm } = useUi();
@@ -64,7 +82,7 @@ export function PortalAccessTab({ i }: { i: Intern }) {
   const [email, setEmail] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const name = shortName(i);
-  const project = db.projects.find((p) => p.id === i.projectId);
+  const projects = projectIdsOf(i).map((pid) => db.projects.find((p) => p.id === pid)).filter((p) => !!p);
   const off = pa.status !== "active";
   const save = (d: Partial<PortalAccess>) => patch("interns", i.id, { portal: { ...pa, ...d } });
   const em = email ?? pa.email;
@@ -91,7 +109,9 @@ export function PortalAccessTab({ i }: { i: Intern }) {
   };
 
   const [sl, scls] = STATUS[pa.status];
-  const links = project?.links.filter((l) => l.url) ?? [];
+  const links = projects.flatMap((p) => p.links.filter((l) => l.url).map((l) => ({ ...l, project: p.name })));
+  const sharedEvents = db.events.filter((e) => (e.audience === "all" || e.audience === i.id) && e.date >= today()).length;
+  const sharedLinks = db.links.filter((l) => l.forInterns).length;
   const perms: [keyof PortalPerms, string, string][] = [
     ["status", "Change status of their tasks", "To do → In progress"],
     ["submit", "Submit tasks for review", "Moves the task to In Review for you"],
@@ -127,15 +147,18 @@ export function PortalAccessTab({ i }: { i: Intern }) {
             {pa.status === "active" ? <>Active since {fmt(pa.since)}. </> : pa.status === "revoked" ? <>Revoked on {fmt(pa.revokedAt)}. </> : null}
             Access ends automatically on <b>{fmt(i.endDate)}</b> (internship end date).
           </p>
-          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">The intern portal itself comes in the next update. What you set here is saved now and used as soon as it is live.</p>
+          <p className="mt-2 text-xs text-slate-500">They open the same DevNest address and press <b>Sign in with Google</b>. Changes here reach their portal a few seconds after you make them, while DevNest is open.</p>
+          <a href={`/portal?as=${i.id}`} className="mt-3 inline-flex min-h-[40px] items-center rounded-xl bg-teal-600 px-4 text-sm font-semibold text-white hover:bg-teal-700">Preview {name}&apos;s portal →</a>
         </Card>
+
+        <NoteCard i={i} />
 
         <Card className={`p-5 ${off ? "opacity-70" : ""}`}>
           <Head icon={ICON.layers} title={`What ${name} can see`} sub="Untick anything to hide it from their portal" />
           <div className="divide-y divide-[#f4eef3]">
             <div className="pb-4">
-              <b className="block text-[15px] font-semibold">Project: {project?.name ?? "none yet"}</b>
-              <span className="text-xs text-slate-500">{project ? "Name, phase, versions and modules" : "Set a project in Edit profile"}</span>
+              <b className="block text-[15px] font-semibold">{projects.length > 1 ? "Projects" : "Project"}: {projects.map((p) => p.name).join(" + ") || "none yet"}</b>
+              <span className="text-xs text-slate-500">{projects.length ? "Name, phase, versions, progress and modules" : "Set a project in Edit profile"}</span>
             </div>
             <div className="py-4">
               <div className="flex items-center gap-3">
@@ -150,7 +173,7 @@ export function PortalAccessTab({ i }: { i: Intern }) {
                       <li key={l.id}>
                         <label className="flex min-h-[38px] cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-pink-50/60">
                           <input type="checkbox" checked={shown} onChange={(e) => save({ hiddenLinks: e.target.checked ? pa.hiddenLinks.filter((x) => x !== l.id) : [...pa.hiddenLinks, l.id] })} className="h-4 w-4 accent-pink-600" />
-                          <span className="min-w-0 flex-1 truncate text-sm">{l.name}</span>
+                          <span className="min-w-0 flex-1 truncate text-sm">{l.name}{projects.length > 1 && <span className="text-xs text-slate-400"> · {l.project}</span>}</span>
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${prod ? "bg-red-100 text-red-800" : "bg-[#f1eef6] text-[#4b4769]"}`}>{prod ? "Live" : l.group}</span>
                         </label>
                       </li>
@@ -159,6 +182,12 @@ export function PortalAccessTab({ i }: { i: Intern }) {
                 </ul>
               )}
               <p className="mt-2 text-xs text-slate-500">Credentials are never shown in the portal. Paste the link to the credentials page instead, as a project link.</p>
+            </div>
+            <div className="py-4">
+              <b className="block text-[15px] font-semibold">Calendar and general links</b>
+              <span className="block text-xs text-slate-500">
+                {sharedEvents} upcoming {sharedEvents === 1 ? "event is" : "events are"} shown to them (set <b>Show in the intern portal</b> on an event). {sharedLinks} general {sharedLinks === 1 ? "link is" : "links are"} shared (tick <b>Share with interns</b> on the Links page).
+              </span>
             </div>
             <div className="py-4">
               <b className="block text-[15px] font-semibold">Tasks assigned to {name}</b>

@@ -9,8 +9,9 @@ import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
 import { TaskRow, useTaskActions } from "@/components/tasks";
 import { Badge, Bar, Btn, Card, Empty, inputCls, PageHead, Seg } from "@/components/ui";
-import { addDays, fmt, onTime, plural, shortName, sortTasks, subLabel, today } from "@/lib/format";
+import { addDays, fmt, onTime, plural, shortName, sortTasks, subLabel, today, projectIdsOf } from "@/lib/format";
 import { C } from "@/lib/styles";
+import { onbDoneSet } from "@/lib/portal";
 import { ONB_STAGES, type Task } from "@/lib/types";
 
 const TABS = [["overview", "Overview"], ["tasks", "Tasks"], ["onboarding", "Onboarding"], ["performance", "Performance"], ["access", "Portal access"]] as const;
@@ -45,14 +46,22 @@ export default function InternPage() {
   const o = onbProgress(db, i), pi = periodInfo(i);
   const st = internStats(db, i);
   const ts = [...st.all].sort(sortTasks);
-  const project = db.projects.find((p) => p.id === i.projectId);
+  const projNames = projectIdsOf(i).map((pid) => db.projects.find((p) => p.id === pid)?.name).filter(Boolean).join(" + ");
   const assign = () => router.push(`/interns/${i.id}/assign`);
 
+  const doneSet = onbDoneSet(db, i);
+  const prog = db.portalProgress.find((x) => x.id === i.id);
   const toggle = (docId: string, on: boolean) => {
     const c = { ...i.checklist };
     if (on) c[docId] = true;
     else delete c[docId];
     patch("interns", i.id, { checklist: c });
+    // unticking also clears the intern's own tick from the portal
+    if (!on && prog?.onboarding?.[docId]) {
+      const o = { ...prog.onboarding };
+      delete o[docId];
+      patch("portalProgress", prog.id, { onboarding: o });
+    }
   };
   const remove = async () => {
     if (!(await confirm(<>Delete <b>{i.name}</b>? Their tasks are kept but unassigned.</>))) return;
@@ -90,7 +99,7 @@ export default function InternPage() {
         crumb={<><Link href="/interns" className="hover:underline">Interns</Link> <span className="text-[#c4bfe3]">/</span> <b className="text-[#1e1b3a]">{name}</b></>}
         sub={
           <>
-            <span className="block">{[i.role && `${i.role} Intern`, project?.name, [i.university, i.course].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</span>
+            <span className="block">{[i.role && `${i.role} Intern`, projNames, [i.university, i.course].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}</span>
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <button onClick={() => setTab("access")} className="hover:opacity-80"><PortalChip i={i} /></button>
               {fmt(i.startDate)} – {fmt(i.endDate)}
@@ -188,12 +197,14 @@ export default function InternPage() {
                   <p className="mb-1 mt-3 text-xs font-semibold text-slate-500">{stg}</p>
                   <ul>
                     {docs.map((d) => {
-                      const on = !!i.checklist?.[d.id];
+                      const on = doneSet.has(d.id);
+                      const byIntern = !i.checklist?.[d.id] && !!prog?.onboarding?.[d.id];
                       return (
                         <li key={d.id}>
                           <label className="flex min-h-[40px] cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-pink-50/60">
                             <input type="checkbox" checked={on} onChange={(e) => toggle(d.id, e.target.checked)} className="h-4 w-4 accent-pink-600" />
                             <span className={`text-sm ${on ? "text-slate-400 line-through" : ""}`}>{d.title}</span>
+                            {byIntern && <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700">Ticked by {name}</span>}
                           </label>
                         </li>
                       );

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import { overdue } from "@/lib/format";
@@ -10,6 +10,9 @@ import { DataProvider, useData } from "./providers/DataProvider";
 import { UiOutlet, UiProvider } from "./providers/UiProvider";
 import { VaultProvider } from "./providers/VaultProvider";
 import { Icon, type IconName } from "./ui";
+import { LocalPortalProvider, RemotePortalProvider } from "./portal/PortalProvider";
+import { PortalFrame } from "./portal/PortalShell";
+import { usePortalSync } from "./portal/usePortalSync";
 
 const NAV: [string, [IconName, string, string][]][] = [
   ["Workspace", [["home", "/", "Home"], ["tasks", "/tasks", "Tasks"], ["projects", "/projects", "Projects"], ["clients", "/clients", "Client Data"], ["calendar", "/calendar", "Calendar"]]],
@@ -18,18 +21,18 @@ const NAV: [string, [IconName, string, string][]][] = [
   ["References", [["links", "/links", "Links"]]],
 ];
 
-/** The DevNest mark: a </> in pink. */
-function Logo({ className = "h-8 w-8" }: { className?: string }) {
+/** The DevNest mark: a </> in pink (teal in the intern portal). */
+export function Logo({ className = "h-8 w-8", color = "#ec4899" }: { className?: string; color?: string }) {
   return (
-    <svg viewBox="0 0 40 40" className={className} fill="none" stroke="#ec4899" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 40 40" className={className} fill="none" stroke={color} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M13 12 5 20l8 8M27 12l8 8-8 8M23 8l-6 24" />
     </svg>
   );
 }
-function Wordmark({ dark = false, className = "" }: { dark?: boolean; className?: string }) {
+export function Wordmark({ dark = false, className = "", accent = "text-pink-500" }: { dark?: boolean; className?: string; accent?: string }) {
   return (
     <span className={`font-bold tracking-tight ${dark ? "text-white" : "text-slate-900"} ${className}`}>
-      Dev<span className="text-pink-500">Nest</span>
+      Dev<span className={accent}>Nest</span>
     </span>
   );
 }
@@ -44,7 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Centered>
         <Logo className="mx-auto mb-2 h-12 w-12" />
         <h1 className="text-3xl"><Wordmark /></h1>
-        <p className="text-xs font-medium uppercase tracking-wider text-slate-400">Mentor workspace</p>
+        <p className="text-xs font-medium uppercase tracking-wider text-slate-400">Mentor workspace · Intern portal</p>
         {mode === "firebase" ? (
           <>
             <p className="mt-1 text-sm text-slate-500">Sign in to continue.</p>
@@ -57,12 +60,51 @@ export function AppShell({ children }: { children: ReactNode }) {
             Firebase isn&apos;t configured yet. Copy <code className="rounded bg-slate-100 px-1">.env.example</code> to <code className="rounded bg-slate-100 px-1">.env.local</code>, fill in your Firebase values and restart the dev server.
           </p>
         )}
-        <button onClick={startDemo} className="mt-3 w-full rounded-lg px-4 py-2.5 text-sm font-medium text-pink-700 ring-1 ring-pink-200 hover:bg-pink-50">
+        <button onClick={() => startDemo("mentor")} className="mt-3 w-full rounded-lg px-4 py-2.5 text-sm font-medium text-pink-700 ring-1 ring-pink-200 hover:bg-pink-50">
           Try demo mode
+        </button>
+        <button onClick={() => startDemo("intern")} className="mt-2 w-full rounded-lg px-4 py-2.5 text-sm font-medium text-teal-700 ring-1 ring-teal-200 hover:bg-teal-50">
+          Try the intern portal (demo)
         </button>
         <p className="mt-2 text-xs text-slate-400">Demo mode uses sample data stored only in this browser.</p>
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
       </Centered>
+    );
+  }
+
+  return <Signed>{children}</Signed>;
+}
+
+/** After sign-in: interns get the portal, you get DevNest (or a portal preview at /portal). */
+function Signed({ children }: { children: ReactNode }) {
+  const { mode, user } = useAuth();
+  const pathname = usePathname();
+  // Interns only ever see the portal.
+  if (user?.role === "intern") {
+    const frame = <PortalFrame>{children}</PortalFrame>;
+    return mode === "demo" ? (
+      <DataProvider>
+        <UiProvider>
+          <LocalPortalProvider>{frame}</LocalPortalProvider>
+          <UiOutlet />
+        </UiProvider>
+      </DataProvider>
+    ) : (
+      <UiProvider>
+        <RemotePortalProvider>{frame}</RemotePortalProvider>
+        <UiOutlet />
+      </UiProvider>
+    );
+  }
+  // You opening /portal: a preview of what an intern sees.
+  if (pathname.startsWith("/portal")) {
+    return (
+      <DataProvider>
+        <UiProvider>
+          <PreviewPortal>{children}</PreviewPortal>
+          <UiOutlet />
+        </UiProvider>
+      </DataProvider>
     );
   }
 
@@ -78,7 +120,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
+function PreviewPortal({ children }: { children: ReactNode }) {
+  const as = useSearchParams().get("as") ?? "";
+  const { db } = useData();
+  const id = as || db.interns.find((i) => i.portal?.status === "active")?.id || db.interns.find((i) => i.status === "Active")?.id || "";
+  return (
+    <LocalPortalProvider internId={id} preview>
+      <PortalFrame>{children}</PortalFrame>
+    </LocalPortalProvider>
+  );
+}
+
 function Frame({ children }: { children: ReactNode }) {
+  usePortalSync();
   const [col, setCol] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const pathname = usePathname();
@@ -145,6 +199,7 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
   const { db, demo, resetDemo } = useData();
   const notDone = db.tasks.filter((t) => t.status !== "Complete" && t.status !== "Backlog").length;
   const od = db.tasks.filter(overdue).length;
+  const toReview = db.tasks.filter((t) => t.status === "In Review" && !!t.internId).length;
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   return (
@@ -175,7 +230,7 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
             {col ? <div className="h-1" /> : <p className="mb-1 px-3 pt-1 text-[11px] font-semibold uppercase tracking-wider text-[#c4bfe3]">{group}</p>}
             {items.map(([icon, href, label]) => {
               const on = active(href);
-              const count = icon === "tasks" ? notDone : 0;
+              const count = icon === "tasks" ? notDone : icon === "interns" ? toReview : 0;
               return (
                 <Link
                   key={href}
@@ -189,7 +244,7 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
                     (col ? (
                       <span className={`absolute right-2 top-2 h-2 w-2 rounded-full ${od ? "bg-red-500" : "bg-blue-500"}`} />
                     ) : (
-                      <span className={`rounded-full px-2 text-xs font-semibold tabular-nums ${on ? "bg-white/25 text-white" : od ? "bg-red-500 text-white" : "bg-[#7c3a8c] text-white"}`}>{count}</span>
+                      <span title={icon === "interns" ? "Waiting for your review" : undefined} className={`rounded-full px-2 text-xs font-semibold tabular-nums ${on ? "bg-white/25 text-white" : icon === "interns" ? "bg-pink-500 text-white" : od ? "bg-red-500 text-white" : "bg-[#7c3a8c] text-white"}`}>{count}</span>
                     ))}
                 </Link>
               );

@@ -27,6 +27,7 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
     id: uid(), env, url: `https://${host}.example.com`, role, username, notes, secrets: { password: await enc(pw) },
   });
 
+  const PCY = uid();
   const OCS = uid(), HR = uid(), CMS = uid(), JD = uid(), VMS = uid(), REST = uid(), I1 = uid(), I2 = uid();
   const P = (id: string, name: string, role: "PIC" | "Developer", phase: string, versionLive: string, versionStaging: string, nm: string, md: string | null, blocker: string, links: ProjectLink[], modules: Module[] = [], creds: Credential[] = []) =>
     ({ id, name, role, phase, versionLive, versionStaging, nextMilestone: nm, milestoneDate: md, blocker, links, modules, creds }) as Db["projects"][number];
@@ -105,21 +106,23 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
         links: [{ type: "GitHub / PR", url: "https://github.com/example/hr-payroll/pull/88" }, { type: "Docmost", url: ex("hr/allowance-group") }],
         comments: [{ id: uid(), by: "mentor", t: "Follow the Role & Department pattern for validation.", at: at(-6) }, { id: uid(), by: I1, t: "Done, ready for review.", at: at(0, 5) }],
       }),
-      T("API: Payroll Cycle list with filters", HR, "Active", "Medium", 9, { internId: I1, subId: subOf(HR, "Payroll Cycle"), waitingOn: null, checklist: [{ id: uid(), t: "page & limit query params", done: false }, { id: uid(), t: "Filter by year", done: false }] }),
+      T("API: Payroll Cycle list with filters", HR, "Active", "Medium", 9, { id: PCY, internId: I1, subId: subOf(HR, "Payroll Cycle"), waitingOn: null, checklist: [{ id: uid(), t: "page & limit query params", done: false }, { id: uid(), t: "Filter by year", done: false }] }),
       done("Set up local database", HR, I1, null, -20, -23, -21, "Good"),
       done("Read the ERD and write a summary", HR, I1, null, -14, -18, -15, "Good"),
       done("API: Zone list", HR, I1, "Zone", -8, -12, -9, "Excellent"),
       done("API: Work Hours CRUD", HR, I1, "Work Hours", -3, -7, -2, "Needs work", 1),
       T("Practice: Books CRUD API", null, "Active", "Medium", 9, { internId: I2 }),
+      T("UI: Payroll Cycle list with filters", HR, "Active", "Medium", 14, { internId: I2, subId: subOf(HR, "Payroll Cycle"), waitingOn: PCY, notes: "Table with year filter and paging. Uses Aiman's API." }),
       T("Fix flight log upload bug", JD, "Active", "High", -1),
       T("Refactor notification module to use a queue", OCS, "Backlog", "Low", null, { notes: "When there's time" }),
       T("Dependency security patch", VMS, "Complete", "Medium", -3),
     ],
     events: [
-      { id: uid(), title: "Sprint planning", date: addDays(2), time: "10:00", type: "Meeting", projectId: null, notes: "" },
+      { id: uid(), title: "Sprint planning", date: addDays(2), time: "10:00", type: "Meeting", projectId: null, notes: "", audience: "all" },
       { id: uid(), title: "Jaga Drone client demo", date: addDays(5), time: "14:30", type: "Meeting", projectId: JD, notes: "Prepare test drone data" },
-      { id: uid(), title: "1-on-1 with intern", date: addDays(3), time: "16:00", type: "Meeting", projectId: null, notes: "" },
-      { id: uid(), title: "Annual leave", date: addDays(12), time: "", type: "Leave", projectId: null, notes: "" },
+      { id: uid(), title: "1:1 with Aiman", date: addDays(3), time: "16:00", type: "Meeting", projectId: null, notes: "", audience: I1 },
+      { id: uid(), title: "Training: Redis basics", date: addDays(8), time: "14:00", type: "Other", projectId: null, notes: "Room 2", audience: "all" },
+      { id: uid(), title: "Mentor on leave", date: addDays(12), time: "", type: "Leave", projectId: null, notes: "", audience: "all" },
     ],
     learnings: [
       { id: REST, title: "REST API Design", stage: "S2 - API & Data", category: "API Design", status: "Understood", date: today(), tags: "rest, http, loopback4", links: "", images: [],
@@ -132,8 +135,11 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
         content: "Make sure a Payroll Run triggered twice does not pay twice.\n\n### To explore\n- Idempotency key in a header\n- Unique constraint `(company_id, cycle_id)`" },
     ],
     interns: [
-      { id: I1, name: "Aiman Hakimi", role: "Backend", mentorComment: "Strong with SQL and quick to pick up LoopBack. Asks good questions. Next focus: writing tests before asking for review.", university: "UTM", course: "Computer Science (Software Engineering)", email: "aiman@example.com", startDate: addDays(-24), endDate: addDays(96), projectId: HR, status: "Active", notes: "Strong in SQL, needs guidance on testing.", checklist: chk(7) },
-      { id: I2, name: "Nur Sofea", role: "Frontend", university: "UiTM", course: "Computer Science", email: "sofea@example.com", startDate: addDays(-3), endDate: addDays(150), projectId: JD, status: "Active", notes: "", checklist: chk(2) },
+      { id: I1, name: "Aiman Hakimi", role: "Backend", moreProjects: [{ projectId: CMS, role: "Backend (support)" }],
+        portal: { status: "active", email: "aiman@example.com", since: addDays(-20), revokedAt: null, hiddenLinks: [], learningFolders: ["S1 - Foundation", "S2 - API & Data"], showOnboarding: true, perms: { status: true, submit: true, comment: true, ownTasks: false, seeTeam: true } },
+        portalNote: "Good job on the Zone API. Next we do pagination and filters. Read the Docmost page first, then try it on the Payroll Cycle list.", portalNoteAt: addDays(-1) + "T01:00:00.000Z",
+        mentorComment: "Strong with SQL and quick to pick up LoopBack. Asks good questions. Next focus: writing tests before asking for review.", university: "UTM", course: "Computer Science (Software Engineering)", email: "aiman@example.com", startDate: addDays(-24), endDate: addDays(96), projectId: HR, status: "Active", notes: "Strong in SQL, needs guidance on testing.", checklist: chk(7) },
+      { id: I2, name: "Nur Sofea", role: "Frontend", university: "UiTM", course: "Computer Science", email: "sofea@example.com", startDate: addDays(-3), endDate: addDays(150), projectId: HR, status: "Active", notes: "", checklist: chk(2) },
     ],
     notes: [
       { id: uid(), title: "Sprint planning: points to raise", text: "", tag: "Meeting", pinned: true, projectId: null, createdAt: addDays(-1) + "T09:00:00.000Z",
@@ -142,10 +148,11 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
       { id: uid(), title: "Renew staging SSL before the 20th", text: "", tag: "Reminder", pinned: false, projectId: null, createdAt: addDays(-2) + "T10:00:00.000Z", items: [] },
       { id: uid(), title: "Aiman: show how to write unit tests for services", text: "He is fine with SQL. Pair for 30 minutes on testing next week.", tag: "Intern", pinned: false, projectId: HR, createdAt: addDays(-4) + "T03:00:00.000Z", items: [] },
     ],
+    portalProgress: [{ id: I1, onboarding: {}, read: {} }],
     learningFolders: ["S1 - Foundation", "S2 - API & Data", "S3 - Security", "S4 - Architecture"].map((name) => ({ id: uid(), name })),
     links: [
-      { id: uid(), category: "Docmost", name: "Docmost (home)", url: "https://docmost.example.com", projectId: null, notes: "" },
-      { id: uid(), category: "Discord", name: "Team Discord server", url: "https://discord.com/channels/0", projectId: null, notes: "" },
+      { id: uid(), category: "Docmost", name: "Docmost (home)", url: "https://docmost.example.com", projectId: null, notes: "Coding guidelines and handbook", forInterns: true },
+      { id: uid(), category: "Discord", name: "Team Discord server", url: "https://discord.com/channels/0", projectId: null, notes: "#backend and #frontend", forInterns: true },
       { id: uid(), category: "Repo", name: "Repo HR Payroll", url: "https://github.com/example/hr-payroll", projectId: HR, notes: "" },
     ],
   } as Db;

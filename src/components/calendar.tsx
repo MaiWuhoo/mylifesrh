@@ -55,7 +55,7 @@ export function useEventForm() {
 
 function EventForm({ ev, date, onSave, onCancel, onDelete }: { ev?: CalEvent; date?: string; onSave: (d: Omit<CalEvent, "id">) => Promise<void>; onCancel: () => void; onDelete?: () => void }) {
   const { db } = useData();
-  const [f, setF] = useState({ title: ev?.title ?? "", date: ev?.date ?? date ?? today(), time: ev?.time ?? "", type: ev?.type ?? "Meeting", projectId: ev?.projectId ?? "", notes: ev?.notes ?? "" });
+  const [f, setF] = useState({ title: ev?.title ?? "", date: ev?.date ?? date ?? today(), time: ev?.time ?? "", type: ev?.type ?? "Meeting", projectId: ev?.projectId ?? "", notes: ev?.notes ?? "", audience: ev?.audience ?? "" });
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
@@ -73,6 +73,13 @@ function EventForm({ ev, date, onSave, onCancel, onDelete }: { ev?: CalEvent; da
         <Field label="Project"><select className={inputCls} value={f.projectId} onChange={(e) => set("projectId", e.target.value)}><option value="">— None —</option>{db.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
       </div>
       <Field label="Notes"><textarea rows={2} className={inputCls} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+      <Field label="Show in the intern portal">
+        <select className={inputCls} value={f.audience} onChange={(e) => set("audience", e.target.value)}>
+          <option value="">No, only me</option>
+          <option value="all">All interns</option>
+          {db.interns.filter((i) => i.status === "Active").map((i) => <option key={i.id} value={i.id}>Only {shortName(i)}</option>)}
+        </select>
+      </Field>
       <FormActions busy={busy} onCancel={onCancel} onDelete={onDelete} />
     </form>
   );

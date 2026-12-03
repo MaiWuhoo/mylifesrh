@@ -10,7 +10,7 @@ import { useVault } from "@/components/providers/VaultProvider";
 import { SecretCell, VaultBar } from "@/components/secrets";
 import { FormActions, TaskRow, useTaskActions } from "@/components/tasks";
 import { Badge, Btn, Card, Empty, Field, inputCls, LK, PageHead, SecHead, UrlText } from "@/components/ui";
-import { daysLeft, fmt, isActive, overdue, plural, shortName, sortTasks, uid } from "@/lib/format";
+import { daysLeft, fmt, isActive, overdue, plural, shortName, sortTasks, uid, onProject, roleOn } from "@/lib/format";
 import { C } from "@/lib/styles";
 import { ENVS, PLINK_GROUPS, type Credential, type Module, type Project, type ProjectLink, type SubModule } from "@/lib/types";
 
@@ -36,7 +36,7 @@ export default function ProjectDetailPage() {
   const save = (d: Partial<Project>) => patch("projects", p.id, d);
   const ts = db.tasks.filter((t) => t.projectId === p.id).sort(sortTasks);
   const active = ts.filter(isActive);
-  const its = db.interns.filter((i) => i.projectId === p.id && i.status === "Active");
+  const its = db.interns.filter((i) => onProject(i, p.id) && i.status === "Active");
   const clients = db.clients.filter((c) => c.projectId === p.id);
   const subCount = p.modules.reduce((n, m) => n + m.subs.length, 0);
   const l = daysLeft(p.milestoneDate);
@@ -45,7 +45,7 @@ export default function ProjectDetailPage() {
     if (!(await confirm(<>Delete <b>{p.name}</b>? Linked tasks, events, interns and clients are kept but unlinked.</>))) return;
     for (const t of db.tasks.filter((x) => x.projectId === p.id)) await patch("tasks", t.id, { projectId: null });
     for (const e of db.events.filter((x) => x.projectId === p.id)) await patch("events", e.id, { projectId: null });
-    for (const i of db.interns.filter((x) => x.projectId === p.id)) await patch("interns", i.id, { projectId: null });
+    for (const i of db.interns.filter((x) => onProject(x, p.id))) await patch("interns", i.id, { projectId: i.projectId === p.id ? null : i.projectId, moreProjects: (i.moreProjects ?? []).filter((m) => m.projectId !== p.id) });
     for (const c of db.clients.filter((x) => x.projectId === p.id)) await patch("clients", c.id, { projectId: null });
     for (const k of db.links.filter((x) => x.projectId === p.id)) await patch("links", k.id, { projectId: null });
     await del("projects", p.id);
@@ -132,7 +132,7 @@ export default function ProjectDetailPage() {
               <span className="text-slate-300">|</span>
               <span className="text-slate-500">Staging</span><code className="font-mono font-semibold text-slate-800">{p.versionStaging || "—"}</code>
             </button>
-            {its.map((i) => <Link key={i.id} href={`/interns/${i.id}`} className="inline-flex rounded-full bg-teal-50 px-3 py-1 font-medium text-teal-800 ring-1 ring-teal-200 hover:underline" title={i.name}>Intern: {shortName(i)}</Link>)}
+            {its.map((i) => <Link key={i.id} href={`/interns/${i.id}`} className="inline-flex rounded-full bg-teal-50 px-3 py-1 font-medium text-teal-800 ring-1 ring-teal-200 hover:underline" title={i.name}>Intern: {shortName(i)}{roleOn(i, p.id) ? ` · ${roleOn(i, p.id)}` : ""}</Link>)}
           </div>
         }
       >

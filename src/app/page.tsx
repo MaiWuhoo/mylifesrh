@@ -7,7 +7,7 @@ import { onbProgress, periodInfo } from "@/components/interns";
 import { sortProjects } from "@/components/projects";
 import { useData } from "@/components/providers/DataProvider";
 import { useTaskActions } from "@/components/tasks";
-import { isActive, overdue, shortName, today } from "@/lib/format";
+import { isActive, overdue, shortName, today, projectIdsOf } from "@/lib/format";
 import type { Task } from "@/lib/types";
 
 const card = "rounded-2xl border border-[#f1e4ef] bg-white";
@@ -180,7 +180,7 @@ export default function HomePage() {
 
   const interns = db.interns
     .filter((i) => i.status !== "Completed")
-    .map((i) => ({ i, per: periodInfo(i), onb: onbProgress(db, i), open: t.filter((x) => x.internId === i.id && x.status !== "Complete").length, project: db.projects.find((p) => p.id === i.projectId)?.name ?? "—" }))
+    .map((i) => ({ i, per: periodInfo(i), onb: onbProgress(db, i), open: t.filter((x) => x.internId === i.id && x.status !== "Complete").length, project: projectIdsOf(i).map((pid) => db.projects.find((p) => p.id === pid)?.name).filter(Boolean).join(", ") || "—" }))
     .sort((a, b) => a.per.left - b.per.left);
   const endingSoon = interns.filter((x) => x.per.left >= 0 && x.per.left <= 30).length;
   const dateLabel = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });

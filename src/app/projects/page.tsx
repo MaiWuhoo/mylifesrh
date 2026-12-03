@@ -4,7 +4,7 @@ import Link from "next/link";
 import { sortProjects, useProjectForm, useVersionForm, VerChip } from "@/components/projects";
 import { useData } from "@/components/providers/DataProvider";
 import { Badge, Btn, Card, Empty, PageHead } from "@/components/ui";
-import { isActive, overdue, shortName } from "@/lib/format";
+import { isActive, onProject, overdue, shortName } from "@/lib/format";
 import { C } from "@/lib/styles";
 
 const ACCENT = [
@@ -37,7 +37,7 @@ export default function ProjectsPage() {
             const counted = ts.filter((t) => t.status !== "Backlog");
             const pct = counted.length ? Math.round((counted.filter((t) => t.status === "Complete").length / counted.length) * 100) : 0;
             const act = ts.filter(isActive).length, hold = ts.filter((t) => t.status === "On Hold").length, od = ts.filter(overdue).length;
-            const its = db.interns.filter((i) => i.projectId === p.id && i.status === "Active");
+            const its = db.interns.filter((i) => onProject(i, p.id) && i.status === "Active");
             return (
               <Link key={p.id} href={`/projects/${p.id}`} className="flex min-w-0 flex-col gap-3.5 rounded-2xl border border-[#f1e4ef] bg-white p-5 transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-pink-100">
                 <span className="flex items-center gap-3">

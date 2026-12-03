@@ -1,88 +1,52 @@
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  onSnapshot,
-  setDoc,
-  updateDoc,
-} from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
 import { getFirebase } from "./firebase";
 import type { CollectionName, Collections, Db, VaultMeta } from "./types";
 import { COLLECTIONS } from "./types";
 import { uid } from "./format";
 
 export interface Store {
-  subscribe<K extends CollectionName>(
-    name: K,
-    cb: (items: Collections[K][]) => void,
-    onErr: (e: Error) => void,
-  ): () => void;
-  create<K extends CollectionName>(
-    name: K,
-    data: Omit<Collections[K], "id">,
-  ): Promise<string>;
-  update<K extends CollectionName>(
-    name: K,
-    id: string,
-    patch: Partial<Collections[K]>,
-  ): Promise<void>;
+  subscribe<K extends CollectionName>(name: K, cb: (items: Collections[K][]) => void, onErr: (e: Error) => void): () => void;
+  create<K extends CollectionName>(name: K, data: Omit<Collections[K], "id">): Promise<string>;
+  update<K extends CollectionName>(name: K, id: string, patch: Partial<Collections[K]>): Promise<void>;
   remove(name: CollectionName, id: string): Promise<void>;
   getVault(): Promise<VaultMeta | null>;
   setVault(v: VaultMeta): Promise<void>;
 }
 
 /** Firestore rejects `undefined`; a JSON round-trip strips it. */
-const clean = <T>(o: T): T => JSON.parse(JSON.stringify(o));
+const clean = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 const now = () => new Date().toISOString();
 
 /* ------------------------------- Firestore ------------------------------- */
 // Layout: users/{uid}/{collection}/{id} and users/{uid}/meta/vault
 export function firestoreStore(userId: string): Store {
-  const col = (name: CollectionName) =>
-    collection(getFirebase().db, "users", userId, name);
+  const col = (name: CollectionName) => collection(getFirebase().db, "users", userId, name);
   return {
     subscribe(name, cb, onErr) {
       return onSnapshot(
         col(name),
-        (snap) =>
-          cb(
-            snap.docs.map(
-              (d) => ({ ...(d.data() as object), id: d.id }) as never,
-            ),
-          ),
+        (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as object), id: d.id }) as never)),
         onErr,
       );
     },
     async create(name, data) {
       const id = uid();
       const stamp = now();
-      await setDoc(
-        doc(col(name), id),
-        clean({ ...data, createdAt: stamp, updatedAt: stamp }),
-      );
+      await setDoc(doc(col(name), id), clean({ ...data, createdAt: stamp, updatedAt: stamp }));
       return id;
     },
     async update(name, id, patch) {
-      await updateDoc(
-        doc(col(name), id),
-        clean({ ...patch, id: undefined, updatedAt: now() }),
-      );
+      await updateDoc(doc(col(name), id), clean({ ...patch, id: undefined, updatedAt: now() }));
     },
     async remove(name, id) {
       await deleteDoc(doc(col(name), id));
     },
     async getVault() {
-      const s = await getDoc(
-        doc(getFirebase().db, "users", userId, "meta", "vault"),
-      );
+      const s = await getDoc(doc(getFirebase().db, "users", userId, "meta", "vault"));
       return s.exists() ? (s.data() as VaultMeta) : null;
     },
     async setVault(v) {
-      await setDoc(
-        doc(getFirebase().db, "users", userId, "meta", "vault"),
-        clean(v),
-      );
+      await setDoc(doc(getFirebase().db, "users", userId, "meta", "vault"), clean(v));
     },
   };
 }
@@ -99,15 +63,9 @@ function loadDemo(): DemoState {
     const raw = localStorage.getItem(DEMO_KEY);
     if (raw) demoState = JSON.parse(raw);
   } catch {}
-  if (!demoState)
-    demoState = {
-      db: Object.fromEntries(COLLECTIONS.map((c) => [c, []])) as unknown as Db,
-      vault: null,
-    };
+  if (!demoState) demoState = { db: Object.fromEntries(COLLECTIONS.map((c) => [c, []])) as unknown as Db, vault: null };
   // demo data saved by an older version may not have newer collections yet
-  for (const c of COLLECTIONS)
-    if (!Array.isArray(demoState.db[c]))
-      (demoState.db as unknown as Record<string, unknown[]>)[c] = [];
+  for (const c of COLLECTIONS) if (!Array.isArray(demoState.db[c])) (demoState.db as unknown as Record<string, unknown[]>)[c] = [];
   return demoState;
 }
 function persistDemo() {
@@ -124,8 +82,7 @@ export function replaceDemo(state: DemoState) {
   persistDemo();
   COLLECTIONS.forEach(emit);
 }
-export const demoIsEmpty = () =>
-  COLLECTIONS.every((c) => !loadDemo().db[c].length);
+export const demoIsEmpty = () => COLLECTIONS.every((c) => !loadDemo().db[c].length);
 
 export function demoStore(): Store {
   return {
@@ -138,9 +95,10 @@ export function demoStore(): Store {
     async create(name, data) {
       const id = uid();
       const stamp = now();
-      (loadDemo().db[name] as unknown[]).push(
-        clean({ ...data, id, createdAt: stamp, updatedAt: stamp }),
-      );
+      // a caller may pick the id (e.g. portalProgress uses the intern id)
+      const own = (data as { id?: string }).id;
+      (loadDemo().db[name] as unknown[]).push(clean({ ...data, id: own || id, createdAt: stamp, updatedAt: stamp }));
+      if (own) return own;
       persistDemo();
       emit(name);
       return id;
@@ -148,8 +106,7 @@ export function demoStore(): Store {
     async update(name, id, patch) {
       const list = loadDemo().db[name] as { id: string }[];
       const i = list.findIndex((x) => x.id === id);
-      if (i >= 0)
-        list[i] = clean({ ...list[i], ...patch, id, updatedAt: now() });
+      if (i >= 0) list[i] = clean({ ...list[i], ...patch, id, updatedAt: now() });
       persistDemo();
       emit(name);
     },

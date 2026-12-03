@@ -61,7 +61,7 @@ export default function LinksPage() {
                 {items.map((l) => (
                   <li key={l.id} className="flex items-center justify-between gap-2 py-2">
                     <div className="min-w-0">
-                      <a href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-[#1e1b3a] hover:text-pink-700 hover:underline">{l.name} <span className="text-pink-500">↗</span></a>
+                      <a href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-[#1e1b3a] hover:text-pink-700 hover:underline">{l.name} <span className="text-pink-500">↗</span></a>{l.forInterns && <span title="Shared with interns" className="ml-2 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700">Interns</span>}
                       <p className="truncate text-xs text-slate-400">{pName(l.projectId)}{l.notes ? ` · ${l.notes}` : ""}</p>
                     </div>
                     <Btn variant="ghost" onClick={() => openLink(l)}>Edit</Btn>
@@ -80,7 +80,7 @@ export default function LinksPage() {
 
 function LinkForm({ l, onSave, onCancel, onDelete }: { l?: LinkItem; onSave: (d: Omit<LinkItem, "id">) => Promise<void>; onCancel: () => void; onDelete?: () => void }) {
   const { db } = useData();
-  const [f, setF] = useState({ category: l?.category ?? "Docmost", name: l?.name ?? "", url: l?.url ?? "", projectId: l?.projectId ?? "", notes: l?.notes ?? "" });
+  const [f, setF] = useState({ category: l?.category ?? "Docmost", name: l?.name ?? "", url: l?.url ?? "", projectId: l?.projectId ?? "", notes: l?.notes ?? "", forInterns: l?.forInterns ?? false });
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
   const submit = async (e: FormEvent) => { e.preventDefault(); await onSave({ ...f, name: f.name.trim(), url: f.url.trim(), projectId: f.projectId || null }); };
   return (
@@ -92,6 +92,7 @@ function LinkForm({ l, onSave, onCancel, onDelete }: { l?: LinkItem; onSave: (d:
       <Field label="Name"><input autoFocus required className={inputCls} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
       <Field label="URL"><input type="url" required className={inputCls} placeholder="https://" value={f.url} onChange={(e) => set("url", e.target.value)} /></Field>
       <Field label="Notes"><input className={inputCls} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+      <label className="flex min-h-[40px] items-center gap-2 text-sm"><input type="checkbox" checked={f.forInterns} onChange={(e) => setF((s) => ({ ...s, forInterns: e.target.checked }))} className="h-4 w-4 accent-pink-600" />Share with interns (shows on their Links page)</label>
       <FormActions onCancel={onCancel} onDelete={onDelete} />
     </form>
   );

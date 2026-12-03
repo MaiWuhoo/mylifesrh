@@ -8,7 +8,8 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { useData } from "@/components/providers/DataProvider";
 import { Card, Empty, inputCls, PageHead, Seg } from "@/components/ui";
 import { downloadText, toCsv } from "@/lib/csv";
-import { fmt, onTime, shortName, subLabel, today } from "@/lib/format";
+import { fmt, onTime, shortName, subLabel, today, projectIdsOf } from "@/lib/format";
+import { onbDoneSet } from "@/lib/portal";
 import { ONB_STAGES } from "@/lib/types";
 
 const PARTS = [
@@ -41,7 +42,7 @@ export default function ReportPage() {
   const i = db.interns.find((x) => x.id === id);
   if (!i) return <Card><Empty>Intern not found. <Link href="/interns" className="underline">Back</Link></Empty></Card>;
   const name = shortName(i);
-  const project = db.projects.find((p) => p.id === i.projectId);
+  const project = { name: projectIdsOf(i).map((pid) => db.projects.find((p) => p.id === pid)?.name).filter(Boolean).join(", ") };
   const end = i.endDate < today() ? i.endDate : today();
   const pFrom = period === "all" ? i.startDate : period === "month" ? today().slice(0, 8) + "01" : from || i.startDate;
   const pTo = period === "custom" && to ? to : end;
@@ -52,8 +53,9 @@ export default function ReportPage() {
   const qTotal = st.quality.reduce((n, [, c]) => n + c, 0);
   const done = st.done.slice().sort((a, b) => (a.completedAt || "").localeCompare(b.completedAt || ""));
   const reqDocs = db.onboarding.filter((d) => d.required);
-  const stagesDone = ONB_STAGES.filter((s) => { const ds = reqDocs.filter((d) => d.stage === s); return ds.length && ds.every((d) => i.checklist?.[d.id]); });
-  const openDocs = reqDocs.filter((d) => !i.checklist?.[d.id]);
+  const doneSet = onbDoneSet(db, i);
+  const stagesDone = ONB_STAGES.filter((s) => { const ds = reqDocs.filter((d) => d.stage === s); return ds.length && ds.every((d) => doneSet.has(d.id)); });
+  const openDocs = reqDocs.filter((d) => !doneSet.has(d.id));
 
   const saveMentor = (v: string) => {
     setMentor(v);
@@ -132,7 +134,7 @@ export default function ReportPage() {
             <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-[13px]">
               <dt className="text-slate-500">Period</dt><dd className="font-medium">{fmt(pFrom)} – {fmt(pTo)}</dd>
               <dt className="text-slate-500">Internship</dt><dd className="font-medium">{fmt(i.startDate)} – {fmt(i.endDate)}</dd>
-              <dt className="text-slate-500">Project</dt><dd className="font-medium">{project?.name ?? "—"}</dd>
+              <dt className="text-slate-500">Project</dt><dd className="font-medium">{project.name || "—"}</dd>
               <dt className="text-slate-500">Mentor</dt><dd className="font-medium">{mentor || "—"}</dd>
               <dt className="text-slate-500">Generated</dt><dd className="font-medium">{fmt(today())}</dd>
             </dl>

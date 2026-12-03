@@ -101,6 +101,12 @@ export default function ReviewPage() {
           <Card className="p-5">
             <p className="text-xs font-semibold tracking-wider text-slate-500">DESCRIPTION &amp; NOTES</p>
             <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-[#3b3760]">{t.notes || <span className="text-slate-400">No notes.</span>}</p>
+            {t.internNotes && (
+              <div className="mt-4 rounded-xl bg-[#e6f6f2] px-4 py-3">
+                <p className="text-xs font-semibold tracking-wider text-teal-800">{name.toUpperCase()}&apos;S NOTES</p>
+                <p className="mt-1 whitespace-pre-line text-sm text-[#1e1b3a]">{t.internNotes}</p>
+              </div>
+            )}
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <div className="min-w-0">
                 <p className="text-xs font-semibold tracking-wider text-slate-500">CHECKLIST · {ck.filter((c) => c.done).length} / {ck.length}</p>
@@ -119,9 +125,9 @@ export default function ReviewPage() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold tracking-wider text-slate-500">LINKS</p>
-                {t.links.length ? (
+                {t.links.length || t.internLinks?.length ? (
                   <ul className="mt-2 space-y-1.5">
-                    {t.links.map((l, n) => (
+                    {[...t.links, ...(t.internLinks ?? []).map((l) => ({ ...l, type: `${l.type} · ${name}` }))].map((l, n) => (
                       <li key={n}>
                         <a href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg bg-[#faf8fc] px-3 py-2 text-sm hover:bg-pink-50">
                           <span className="font-medium">{l.type}</span>

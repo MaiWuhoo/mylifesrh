@@ -1,5 +1,7 @@
 "use client";
 
+import { onbDoneSet } from "@/lib/portal";
+
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { addDays, daysBetween, deliveredOn, onTime, shortName, today } from "@/lib/format";
@@ -18,7 +20,8 @@ export function InternTabs({ active }: { active: "list" | "onboarding" }) {
 
 export function onbProgress(db: Db, i: Intern) {
   const req = db.onboarding.filter((o) => o.required);
-  const done = req.filter((o) => i.checklist?.[o.id]).length;
+  const ds = onbDoneSet(db, i);
+  const done = req.filter((o) => ds.has(o.id)).length;
   return { done, total: req.length, pct: req.length ? Math.round((done / req.length) * 100) : 0 };
 }
 export function periodInfo(i: Intern) {
@@ -114,8 +117,13 @@ export function useInternForm() {
 function InternForm({ i, onSave, onCancel, onDelete }: { i?: Intern; onSave: (d: Omit<Intern, "id" | "checklist">) => Promise<void>; onCancel: () => void; onDelete?: () => void }) {
   const { db } = useData();
   const [f, setF] = useState({ name: i?.name ?? "", nickname: i?.nickname ?? "", university: i?.university ?? "", course: i?.course ?? "", email: i?.email ?? "", startDate: i?.startDate ?? today(), endDate: i?.endDate ?? addDays(120), projectId: i?.projectId ?? "", role: i?.role ?? "", status: i?.status ?? "Active", notes: i?.notes ?? "" });
+  const [more, setMore] = useState<{ projectId: string; role: string }[]>(i?.moreProjects ?? []);
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
-  const submit = async (e: FormEvent) => { e.preventDefault(); await onSave({ ...f, name: f.name.trim(), nickname: f.nickname.trim(), projectId: f.projectId || null }); };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const extra = more.filter((m, n) => m.projectId && m.projectId !== f.projectId && more.findIndex((x) => x.projectId === m.projectId) === n).map((m) => ({ projectId: m.projectId, role: m.role.trim() }));
+    await onSave({ ...f, name: f.name.trim(), nickname: f.nickname.trim(), projectId: f.projectId || null, moreProjects: extra });
+  };
   return (
     <form onSubmit={submit} className="space-y-3">
       <div className="grid grid-cols-[1fr_160px] gap-3">
@@ -128,8 +136,16 @@ function InternForm({ i, onSave, onCancel, onDelete }: { i?: Intern; onSave: (d:
         <Field label="Course"><input className={inputCls} value={f.course} onChange={(e) => set("course", e.target.value)} /></Field>
         <Field label="Start date"><input type="date" required className={inputCls} value={f.startDate} onChange={(e) => set("startDate", e.target.value)} /></Field>
         <Field label="End date"><input type="date" required className={inputCls} value={f.endDate} onChange={(e) => set("endDate", e.target.value)} /></Field>
-        <Field label="Project"><select className={inputCls} value={f.projectId} onChange={(e) => set("projectId", e.target.value)}><option value="">— None —</option>{db.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-        <Field label="Role"><input className={inputCls} list="intern-roles" value={f.role} onChange={(e) => set("role", e.target.value)} placeholder="e.g. Backend" /><datalist id="intern-roles"><option value="Backend" /><option value="Frontend" /><option value="Full-stack" /><option value="QA" /></datalist></Field>
+        <Field label="Main project"><select className={inputCls} value={f.projectId} onChange={(e) => set("projectId", e.target.value)}><option value="">— None —</option>{db.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+        <Field label="Role on it"><input className={inputCls} list="intern-roles" value={f.role} onChange={(e) => set("role", e.target.value)} placeholder="e.g. Backend" /><datalist id="intern-roles"><option value="Backend" /><option value="Frontend" /><option value="Full-stack" /><option value="QA" /></datalist></Field>
+        {more.map((m, n) => (
+          <div key={n} className="col-span-2 grid grid-cols-[1fr_1fr_auto] items-end gap-3">
+            <Field label="Also on project"><select className={inputCls} value={m.projectId} onChange={(e) => setMore((l) => l.map((x, k) => (k === n ? { ...x, projectId: e.target.value } : x)))}><option value="">— Pick —</option>{db.projects.filter((p) => p.id !== f.projectId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+            <Field label="Role on it"><input className={inputCls} list="intern-roles" value={m.role} onChange={(e) => setMore((l) => l.map((x, k) => (k === n ? { ...x, role: e.target.value } : x)))} placeholder="e.g. Frontend (support)" /></Field>
+            <button type="button" aria-label="Remove project" onClick={() => setMore((l) => l.filter((_, k) => k !== n))} className="mb-0.5 h-10 w-10 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-red-600">✕</button>
+          </div>
+        ))}
+        <div className="col-span-2 -mt-1"><button type="button" onClick={() => setMore((l) => [...l, { projectId: "", role: "" }])} className="text-sm font-medium text-pink-700 hover:underline">+ Also on another project</button></div>
         <Field label="Status"><select className={inputCls} value={f.status} onChange={(e) => set("status", e.target.value)}>{INTERN_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></Field>
       </div>
       <Field label="Email"><input type="email" className={inputCls} value={f.email} onChange={(e) => set("email", e.target.value)} /></Field>

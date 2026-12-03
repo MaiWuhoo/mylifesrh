@@ -96,3 +96,11 @@ export function shortName(i: { name: string; nickname?: string }) {
   const pick = own.find((w) => !NAME_PREFIXES.has(w.toUpperCase())) ?? own[own.length - 1] ?? "";
   return pick ? pick[0].toUpperCase() + pick.slice(1).toLowerCase() : "";
 }
+
+/* ---------------------------- intern projects ---------------------------- */
+type InternProjects = { projectId: string | null; moreProjects?: { projectId: string; role: string }[]; role?: string };
+/** Main project first, then the others. */
+export const projectIdsOf = (i: InternProjects) => [...new Set([...(i.projectId ? [i.projectId] : []), ...(i.moreProjects ?? []).map((m) => m.projectId).filter(Boolean)])];
+export const onProject = (i: InternProjects, pid: string) => projectIdsOf(i).includes(pid);
+/** Role on a project ("Backend", "Frontend"…). The main project uses the intern's role. */
+export const roleOn = (i: InternProjects, pid: string) => (pid === i.projectId ? (i.role ?? "") : (i.moreProjects?.find((m) => m.projectId === pid)?.role ?? ""));

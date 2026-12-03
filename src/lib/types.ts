@@ -88,6 +88,10 @@ export interface Task extends Base {
   /** How many times it was sent back. */
   sentBack?: number;
   comments?: TaskComment[];
+  /** Written by the intern in the portal. */
+  internNotes?: string;
+  /** Links the intern added (Docmost page, PR…). Your own links stay in `links`. */
+  internLinks?: (TaskLink & { name?: string })[];
 }
 
 export interface SubModule {
@@ -163,6 +167,8 @@ export interface CalEvent extends Base {
   type: EventType;
   projectId: string | null;
   notes: string;
+  /** Intern portal: "" = only you, "all" = every intern, or one intern's id (e.g. a 1:1). */
+  audience?: string;
 }
 
 export interface LearningImage {
@@ -235,7 +241,10 @@ export interface Intern extends Base {
   email: string;
   startDate: DateStr;
   endDate: DateStr;
+  /** Main project. */
   projectId: string | null;
+  /** Other projects this intern also works on, each with its own role. */
+  moreProjects?: { projectId: string; role: string }[];
   status: string;
   notes: string;
   checklist: Record<string, boolean>;
@@ -244,6 +253,9 @@ export interface Intern extends Base {
   /** Your comment for the HR summary. */
   mentorComment?: string;
   portal?: PortalAccess;
+  /** Short note shown on the intern's portal home. */
+  portalNote?: string;
+  portalNoteAt?: string | null;
 }
 
 export interface LinkItem extends Base {
@@ -252,6 +264,16 @@ export interface LinkItem extends Base {
   url: string;
   projectId: string | null;
   notes: string;
+  /** Shown on the Links page of the intern portal. */
+  forInterns?: boolean;
+}
+
+/** What an intern ticked or read in the portal. Document id = intern id. */
+export interface PortalProgress extends Base {
+  /** Onboarding doc id → done */
+  onboarding: Record<string, boolean>;
+  /** Learning note id → when it was marked read */
+  read: Record<string, string>;
 }
 
 export const NOTE_TAGS = ["Meeting", "Idea", "Reminder", "Intern"] as const;
@@ -291,8 +313,9 @@ export interface Collections {
   interns: Intern;
   links: LinkItem;
   notes: Note;
+  portalProgress: PortalProgress;
 }
 export type CollectionName = keyof Collections;
-export const COLLECTIONS: CollectionName[] = ["tasks", "projects", "clients", "events", "learnings", "learningFolders", "onboarding", "interns", "links", "notes"];
+export const COLLECTIONS: CollectionName[] = ["tasks", "projects", "clients", "events", "learnings", "learningFolders", "onboarding", "interns", "links", "notes", "portalProgress"];
 
 export type Db = { [K in CollectionName]: Collections[K][] };
