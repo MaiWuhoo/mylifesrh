@@ -74,7 +74,7 @@ function layout(opts: {
 <span style="display:none;max-height:0;overflow:hidden">${esc(opts.preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5faf9;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e3efec;border-radius:16px;overflow:hidden">
-<tr><td style="background:#1e1b3a;padding:18px 24px;color:#ffffff;font-size:18px;font-weight:bold">Dev<span style="color:#2dd4bf">Nest</span> <span style="color:#b8b3d6;font-size:12px;font-weight:normal">Intern Portal</span></td></tr>
+<tr><td style="background:#1e1b3a;padding:18px 24px;color:#ffffff;font-size:18px;font-weight:bold">Orvexa<span style="color:#2dd4bf">Path</span> <span style="color:#b8b3d6;font-size:12px;font-weight:normal">Intern Portal</span></td></tr>
 <tr><td style="padding:24px">
 <h1 style="margin:0 0 14px;font-size:20px;color:#1e1b3a">${esc(opts.heading)}</h1>
 ${rows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:14px">${rows}</table>` : ""}

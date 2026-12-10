@@ -77,7 +77,7 @@ export function Wordmark({
     <span
       className={`font-bold tracking-tight ${dark ? "text-white" : "text-slate-900"} ${className}`}
     >
-      Dev<span className={accent}>Nest</span>
+      Orvexa<span className={accent}>Path</span>
     </span>
   );
 }
@@ -99,9 +99,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <h1 className="text-3xl">
           <Wordmark />
         </h1>
-        <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+        {/* <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
           Mentor workspace · Intern portal
-        </p>
+        </p> */}
         {mode === "firebase" ? (
           <>
             <p className="mt-1 text-sm text-slate-500">Sign in to continue.</p>
@@ -120,21 +120,21 @@ export function AppShell({ children }: { children: ReactNode }) {
             in your Firebase values and restart the dev server.
           </p>
         )}
-        <button
+        {/* <button
           onClick={() => startDemo("mentor")}
           className="mt-3 w-full rounded-lg px-4 py-2.5 text-sm font-medium text-pink-700 ring-1 ring-pink-200 hover:bg-pink-50"
         >
           Try demo mode
-        </button>
-        <button
+        </button> */}
+        {/* <button
           onClick={() => startDemo("intern")}
           className="mt-2 w-full rounded-lg px-4 py-2.5 text-sm font-medium text-teal-700 ring-1 ring-teal-200 hover:bg-teal-50"
         >
           Try the intern portal (demo)
-        </button>
-        <p className="mt-2 text-xs text-slate-400">
+        </button> */}
+        {/* <p className="mt-2 text-xs text-slate-400">
           Demo mode uses sample data stored only in this browser.
-        </p>
+        </p> */}
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
       </Centered>
     );
