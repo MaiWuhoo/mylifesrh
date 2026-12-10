@@ -48,7 +48,7 @@ export function hashOf(v: unknown) {
  * Keeps portalAccess/{email}, users/{me}/portals/{intern} and its learning notes in step with your data.
  * Reads each intern's portal copy once per browser session, then writes only what changed.
  */
-export async function syncPortals(mentorUid: string, mentorName: string, db: Db) {
+export async function syncPortals(mentorUid: string, mentorName: string, db: Db, mentorEmail = "") {
   const wanted = new Map<string, string>(); // email -> internId
   for (const i of db.interns) {
     const pa = i.portal;
@@ -57,7 +57,7 @@ export async function syncPortals(mentorUid: string, mentorName: string, db: Db)
     wanted.set(email, i.id);
     const end = new Date(i.endDate + "T00:00:00");
     end.setDate(end.getDate() + 1);
-    const a = { ...accessDoc(i, mentorUid), email };
+    const a = { ...accessDoc(i, mentorUid, mentorEmail), email };
     const aKey = `a:${email}`, aJson = JSON.stringify(a);
     if (written.get(aKey) !== aJson) {
       await setDoc(doc(fs(), "portalAccess", email), { ...a, endsAt: Timestamp.fromDate(end), updatedAt: new Date().toISOString() });

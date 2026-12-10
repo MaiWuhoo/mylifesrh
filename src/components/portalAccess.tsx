@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { emailStatus, internEmail, mentorDisplayName, notifyMessage, sendNotify } from "@/lib/notify";
+import { useAuth } from "./providers/AuthProvider";
 import { fmt, projectIdsOf, shortName, today } from "@/lib/format";
 import type { Intern, PortalAccess, PortalPerms } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
@@ -59,17 +61,83 @@ function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: 
 function NoteCard({ i }: { i: Intern }) {
   const { patch } = useData();
   const { toast } = useUi();
+  const { user } = useAuth();
   const [v, setV] = useState<string | null>(null);
+  const [mail, setMail] = useState(false);
+  const to = internEmail(i);
   const val = v ?? i.portalNote ?? "";
   const name = shortName(i);
   return (
     <Card className="p-5">
       <Head icon={ICON.mail} title={`Note to ${name}`} sub="Shown on their portal home as “Note from your mentor”. Leave empty to hide it." />
       <textarea rows={3} className={inputCls} value={val} onChange={(e) => setV(e.target.value)} placeholder="e.g. Good job on the Books API. Next week we start pagination." />
-      <div className="mt-2 flex items-center justify-end gap-3">
-        {i.portalNoteAt && <span className="text-xs text-slate-400">Last updated {fmt(i.portalNoteAt.slice(0, 10))}</span>}
-        <button disabled={v === null || v === (i.portalNote ?? "")} onClick={async () => { await patch("interns", i.id, { portalNote: val.trim(), portalNoteAt: new Date().toISOString() }); setV(null); toast("Note saved"); }} className="min-h-[40px] rounded-xl bg-[#1e1b3a] px-4 text-sm font-medium text-white disabled:opacity-40">Save note</button>
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-3">
+        {i.portalNoteAt && <span className="mr-auto text-xs text-slate-400">Last updated {fmt(i.portalNoteAt.slice(0, 10))}</span>}
+        {to && <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} className="h-4 w-4 accent-pink-600" />Also email {name}</label>}
+        <button
+          disabled={v === null || v === (i.portalNote ?? "") || (mail && !val.trim())}
+          onClick={async () => {
+            await patch("interns", i.id, { portalNote: val.trim(), portalNoteAt: new Date().toISOString() });
+            setV(null);
+            if (mail && to && val.trim()) {
+              const r = await sendNotify({ kind: "note", to, internName: name, mentorName: mentorDisplayName(user?.name), note: val.trim() });
+              toast(r.ok ? `Note saved and emailed to ${name}` : notifyMessage(r, name));
+            } else toast("Note saved");
+          }}
+          className="min-h-[40px] rounded-xl bg-[#1e1b3a] px-4 text-sm font-medium text-white disabled:opacity-40"
+        >
+          {mail ? "Save & email" : "Save note"}
+        </button>
       </div>
+    </Card>
+  );
+}
+
+/** Is email set up, and a test button. */
+function EmailCard({ i }: { i: Intern }) {
+  const { mode, user } = useAuth();
+  const { toast } = useUi();
+  const { db, patch } = useData();
+  const emailMe = i.portal?.emailMe !== false;
+  const [st, setSt] = useState<{ configured: boolean; from: string | null } | null | "loading">("loading");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    emailStatus().then((s) => { if (live) setSt(s); });
+    return () => { live = false; };
+  }, []);
+  const to = internEmail(i);
+  const name = shortName(i);
+  const test = async () => {
+    setBusy(true);
+    const r = await sendNotify({ kind: "test", mentorName: mentorDisplayName(user?.name) });
+    setBusy(false);
+    toast(r.ok ? `Test email sent to ${user?.email}` : r.message);
+  };
+  return (
+    <Card className="p-5">
+      <Head icon={ICON.mail} title="Email notifications" sub={`Emails go to ${to || "(no email yet)"} when you assign a task, review it, or send a note with "Also email".`} />
+      {mode === "demo" ? (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Demo mode: emails are not sent. They work after you sign in with Google on your real DevNest.</p>
+      ) : st === "loading" ? (
+        <p className="text-sm text-slate-400">Checking…</p>
+      ) : st?.configured ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">Set up</span>
+          <span className="min-w-0 flex-1 truncate text-sm text-slate-600">Sent from {st.from}</span>
+          <button disabled={busy} onClick={test} className="min-h-[40px] rounded-xl border border-[#ece6f0] bg-white px-4 text-sm font-medium hover:bg-pink-50 disabled:opacity-50">{busy ? "Sending…" : "Send a test to me"}</button>
+        </div>
+      ) : (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">Email is not set up yet. Add <b>SMTP_USER</b> and <b>SMTP_PASS</b> in Vercel (steps in <b>EMAIL-SETUP.md</b>), then redeploy.</p>
+      )}
+      {!to && <p className="mt-2 text-xs text-slate-500">Add {name}&apos;s Google email in Sign-in above (or Edit profile) so they can get emails.</p>}
+      <label className="mt-4 flex cursor-pointer items-center gap-3 border-t border-[#f4eef3] pt-4">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm">Email me when {name} submits a task for review</span>
+          <span className="text-xs text-slate-500">Goes to {user?.role === "mentor" && mode !== "demo" ? user.email : "your email"}, with their notes, links and a Review now button</span>
+        </span>
+        <Toggle on={emailMe} onChange={(v) => patch("interns", i.id, { portal: { ...portalOf(i, db.learningFolders.map((f) => f.name)), emailMe: v } })} label={`Email me when ${name} submits`} />
+      </label>
     </Card>
   );
 }
@@ -152,6 +220,7 @@ export function PortalAccessTab({ i }: { i: Intern }) {
         </Card>
 
         <NoteCard i={i} />
+        <EmailCard i={i} />
 
         <Card className={`p-5 ${off ? "opacity-70" : ""}`}>
           <Head icon={ICON.layers} title={`What ${name} can see`} sub="Untick anything to hide it from their portal" />

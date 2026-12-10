@@ -90,6 +90,8 @@ export interface Task extends Base {
   comments?: TaskComment[];
   /** Written by the intern in the portal. */
   internNotes?: string;
+  /** Last time you emailed the intern about this task. */
+  emailedAt?: string | null;
   /** Links the intern added (Docmost page, PR…). Your own links stay in `links`. */
   internLinks?: (TaskLink & { name?: string })[];
 }
@@ -230,6 +232,8 @@ export interface PortalAccess {
   learningFolders: string[];
   showOnboarding: boolean;
   perms: PortalPerms;
+  /** Email you when this intern submits a task for review (default on). */
+  emailMe?: boolean;
 }
 
 export interface Intern extends Base {

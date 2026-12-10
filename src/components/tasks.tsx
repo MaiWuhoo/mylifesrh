@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { daysLeft, dueLabel, fmt, guessLinkType, overdue, plural, safeUrl, shortName, subLabel, uid, withStatusDates } from "@/lib/format";
+import { internEmail, mentorDisplayName, notifyMessage, sendNotify } from "@/lib/notify";
 import { C, TL_SHORT } from "@/lib/styles";
 import { PRIORITIES, TASK_LINK_TYPES, TASK_STATUSES, type CheckItem, type Task, type TaskLink, type TaskLinkType, type TaskStatus } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
@@ -33,11 +34,22 @@ export function useTaskActions() {
               }
             : undefined
         }
-        onSave={async (data) => {
+        onSave={async (data, notify) => {
+          let id = task?.id ?? "";
           if (task) await patch("tasks", task.id, data);
-          else await add("tasks", data);
+          else id = await add("tasks", data);
           closeModal();
-          toast(task ? "Saved" : "Task added");
+          const it = data.internId ? db.interns.find((i) => i.id === data.internId) : undefined;
+          // email the intern when you assign them a new task (or move an existing one to them) and tick the box
+          if (notify && it && internEmail(it)) {
+            const r = await sendNotify({
+              kind: "assigned", to: internEmail(it), taskId: id, internName: shortName(it), mentorName: mentorDisplayName(),
+              title: data.title, project: db.projects.find((p) => p.id === data.projectId)?.name, module: subLabel(db.projects, data), due: data.dueDate,
+              priority: data.priority, description: data.notes, checklist: (data.checklist ?? []).map((c) => c.t),
+            });
+            if (r.ok) await patch("tasks", id, { emailedAt: new Date().toISOString() });
+            toast(r.ok ? `${task ? "Saved" : "Task added"} · emailed ${shortName(it)}` : notifyMessage(r, shortName(it)));
+          } else toast(task ? "Saved" : "Task added");
         }}
       />,
       { title: task ? "Edit task" : preset.internId ? `Assign a task to ${shortName(db.interns.find((i) => i.id === preset.internId) ?? { name: "intern" })}` : "New task" },
@@ -45,8 +57,9 @@ export function useTaskActions() {
   return { setStatus, openTask, db };
 }
 
-function TaskForm({ task, preset, onSave, onCancel, onDelete }: { task?: Task; preset: Partial<Task>; onSave: (d: Omit<Task, "id">) => Promise<void>; onCancel: () => void; onDelete?: () => void }) {
+function TaskForm({ task, preset, onSave, onCancel, onDelete }: { task?: Task; preset: Partial<Task>; onSave: (d: Omit<Task, "id">, notify: boolean) => Promise<void>; onCancel: () => void; onDelete?: () => void }) {
   const { db } = useData();
+  const [notify, setNotify] = useState(true);
   const o = { ...preset, ...task };
   const [f, setF] = useState({
     title: o.title ?? "",
@@ -89,7 +102,8 @@ function TaskForm({ task, preset, onSave, onCancel, onDelete }: { task?: Task; p
       links: links.map((l) => ({ ...l, url: l.url.trim() })).filter((l) => l.url),
     });
     try {
-      await onSave(d);
+      const it = f.internId ? db.interns.find((i) => i.id === f.internId) : undefined;
+      await onSave(d, notify && !!it && !(task && task.internId === f.internId));
     } finally {
       setBusy(false);
     }
@@ -188,6 +202,18 @@ function TaskForm({ task, preset, onSave, onCancel, onDelete }: { task?: Task; p
         <textarea className={inputCls} rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
       </Field>
       <ChecklistEditor items={check} onChange={setCheck} />
+      {(() => {
+        // offer the email when this is a new assignment: a new task, or an existing one moved to another intern
+        const it = f.internId ? db.interns.find((i) => i.id === f.internId) : undefined;
+        if (!it || (task && task.internId === f.internId)) return null;
+        const to = internEmail(it);
+        return (
+          <label className={`flex items-start gap-2.5 text-sm ${to ? "cursor-pointer" : "opacity-60"}`}>
+            <input type="checkbox" checked={notify && !!to} disabled={!to} onChange={(e) => setNotify(e.target.checked)} className="mt-0.5 h-4 w-4 flex-none accent-pink-600" />
+            <span>Notify {shortName(it)} by email{to ? <span className="block text-xs text-slate-500">{to}</span> : <span className="block text-xs text-slate-500">No email on their profile</span>}</span>
+          </label>
+        );
+      })()}
       <FormActions busy={busy} onCancel={onCancel} onDelete={onDelete} />
     </form>
   );

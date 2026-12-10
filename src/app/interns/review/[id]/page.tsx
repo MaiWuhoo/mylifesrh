@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
 import { useTaskActions } from "@/components/tasks";
 import { Badge, Card, Empty, inputCls, PageHead } from "@/components/ui";
 import { daysBetween, fmt, safeUrl, shortName, subLabel, today, uid } from "@/lib/format";
 import { C } from "@/lib/styles";
+import { internEmail, mentorDisplayName, notifyMessage, sendNotify } from "@/lib/notify";
 import { QUALITIES, type Quality, type TaskComment } from "@/lib/types";
 
 const when = (iso: string) => {
@@ -31,6 +33,8 @@ export default function ReviewPage() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState("");
+  const [notify, setNotify] = useState(true);
+  const { user } = useAuth();
 
   const t = db.tasks.find((x) => x.id === id);
   if (!t) return <Card><Empty>Task not found. <Link href="/interns" className="underline">Back to interns</Link></Empty></Card>;
@@ -46,16 +50,26 @@ export default function ReviewPage() {
   const late = !!t.dueDate && !!submittedDay && submittedDay > t.dueDate;
   const timing = !t.dueDate ? "No due date" : late ? `Late · ${daysBetween(t.dueDate, submittedDay)} day(s) after due date` : submittedDay ? "On time" : `Due ${fmt(t.dueDate)}`;
 
+  const to = it ? internEmail(it) : "";
+  /** Emails the intern about the decision when the box is ticked; returns the toast text. */
+  const emailDecision = async (result: "complete" | "sent_back", text: string, fallback: string) => {
+    if (!notify || !to || !it) return fallback;
+    const r = await sendNotify({ kind: "review", to, taskId: t.id, internName: name, mentorName: mentorDisplayName(user?.name), title: t.title, result, quality: result === "complete" ? q : null, comment: text });
+    if (r.ok) await patch("tasks", t.id, { emailedAt: new Date().toISOString() });
+    return r.ok ? `${fallback} · emailed ${name}` : notifyMessage(r, name);
+  };
   const addComment = (txt: string): TaskComment[] => (txt.trim() ? [...comments, { id: uid(), by: "mentor", t: txt.trim(), at: new Date().toISOString() }] : comments);
 
   const approve = async () => {
     setBusy(true);
+    const text = comment.trim();
     await patch("tasks", t.id, { status: "Complete", completedAt: today(), quality: q, comments: addComment(comment) });
+    const note = await emailDecision("complete", text, "Marked complete");
     setBusy(false);
     setResult("done");
     setMsg(`Marked complete as ${q}. ${late ? "It counts as late." : t.dueDate ? "It counts as on time." : ""}`);
     setComment("");
-    toast("Marked complete");
+    toast(note);
   };
   const sendBack = async () => {
     if (!comment.trim()) {
@@ -64,12 +78,14 @@ export default function ReviewPage() {
     }
     setErr("");
     setBusy(true);
+    const text = comment.trim();
     await patch("tasks", t.id, { status: "In Progress", submittedAt: null, completedAt: null, sentBack: (t.sentBack ?? 0) + 1, comments: addComment(comment) });
+    const note = await emailDecision("sent_back", text, "Sent back");
     setBusy(false);
     setResult("back");
     setMsg(`Sent back. The task is In Progress again on ${name}'s board.`);
     setComment("");
-    toast("Sent back");
+    toast(note);
   };
   const postReply = async () => {
     if (!reply.trim()) return;
@@ -186,6 +202,12 @@ export default function ReviewPage() {
                   <textarea rows={3} value={comment} onChange={(e) => { setComment(e.target.value); setErr(""); }} placeholder="Optional for Complete, needed for Send back" className={inputCls} />
                 </label>
                 {err && <p className="text-sm text-red-600" role="alert">{err}</p>}
+                {it && (
+                  <label className={`flex items-start gap-2.5 text-sm ${to ? "cursor-pointer" : "opacity-60"}`}>
+                    <input type="checkbox" checked={notify && !!to} disabled={!to} onChange={(e) => setNotify(e.target.checked)} className="mt-0.5 h-4 w-4 flex-none accent-pink-600" />
+                    <span>Email {name} about this{!to && <span className="block text-xs text-slate-500">No email on their profile</span>}</span>
+                  </label>
+                )}
                 <button disabled={busy} onClick={approve} className="min-h-[46px] w-full rounded-xl bg-green-600 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-50">✓ Mark complete</button>
                 <button disabled={busy} onClick={sendBack} className="min-h-[46px] w-full rounded-xl border border-red-200 bg-white text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">↩ Send back to {name}</button>
               </>

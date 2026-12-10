@@ -1,14 +1,13 @@
 "use client";
 
-import { useState } from "react";
-
+import { useMemo, useState } from "react";
+import { normHeader, parseCsv } from "@/lib/csv";
 import { plural, uid } from "@/lib/format";
 import type { Client, Encrypted, SecretField, Zone } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
 import { useUi } from "./providers/UiProvider";
 import { useVault } from "./providers/VaultProvider";
 import { Btn, Field, inputCls } from "./ui";
-import { parseCsv, normHeader } from "@/lib/csv";
 
 /* ------------------------------- parsing ------------------------------- */
 type Col = "clientName" | "zone" | "url" | "server" | "access" | "eaduan" | "telegram" | "bot" | "botName" | "botUsername" | "tenant" | "deployStatus" | "companyRegister" | "opLink";
@@ -36,7 +35,8 @@ const SECRET_COLS: SecretField[] = ["access", "eaduan", "bot"];
 
 interface ParsedZone { zone: string; url: string; server: string; telegram: string; botName: string; botUsername: string; tokens: Partial<Record<SecretField, string>> }
 interface ParsedClient { name: string; tenant: string; deployStatus: string; companyRegister: string; opLink: string; zones: ParsedZone[]; /** status cells were filled on this client's own row (not inherited) */ explicit: { status: boolean; register: boolean } }
-interface Parsed { clients: ParsedClient[]; found: Col[]; missing: Col[]; skipped: number; error?: string }
+interface Skip { row: number; client: string; zone: string; reason: string }
+interface Parsed { clients: ParsedClient[]; found: Col[]; missing: Col[]; skipped: number; skips: Skip[]; usedFallback: number; error?: string }
 
 const clean = (v?: string) => {
   const t = (v ?? "").trim();
@@ -45,14 +45,15 @@ const clean = (v?: string) => {
 const toUrl = (v: string) => (!v ? "" : /^https?:\/\//i.test(v) ? v : /^[\w-]+(\.[\w-]+)+/.test(v) ? `https://${v}` : v);
 const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
-function parseSheet(text: string): Parsed {
+/** `fallback` is used as the client name for rows with no client (e.g. a tab kept for a single client). */
+function parseSheet(text: string, fallback = ""): Parsed {
   const rows = parseCsv(text);
   // The header row is the first row that has both a client and a zone column (sheets often start with blank rows).
   const hIdx = rows.findIndex((r) => {
     const n = r.map(normHeader);
     return HEADERS.clientName.some((h) => n.includes(h)) && HEADERS.zone.some((h) => n.includes(h));
   });
-  if (hIdx < 0) return { clients: [], found: [], missing: ["clientName", "zone"], skipped: 0, error: 'Could not find a header row with "CLIENT NAME" and "ZONE NAME".' };
+  if (hIdx < 0) return { clients: [], found: [], missing: ["clientName", "zone"], skipped: 0, skips: [], usedFallback: 0, error: 'Could not find a header row with "CLIENT NAME" and "ZONE NAME".' };
   const head = rows[hIdx].map(normHeader);
   const idx = {} as Record<Col, number>;
   (Object.keys(HEADERS) as Col[]).forEach((c) => {
@@ -65,10 +66,14 @@ function parseSheet(text: string): Parsed {
   const clients: ParsedClient[] = [];
   let cur: ParsedClient | null = null;
   let lastStatus = "", lastRegister = "";
-  let skipped = 0;
-  for (const r of rows.slice(hIdx + 1)) {
+  let skipped = 0, usedFallback = 0;
+  const skips: Skip[] = [];
+  const fb = fallback.trim();
+  for (const [i, r] of rows.slice(hIdx + 1).entries()) {
     if (!r.some((x) => x.trim())) continue;
-    const name = get(r, "clientName");
+    let name = get(r, "clientName");
+    if (!name && !cur && fb && get(r, "zone")) name = fb;
+    if (name === fb && fb) usedFallback++;
     // Merged cells only carry a value on their first row, so blank cells inherit from the rows above.
     const st = get(r, "deployStatus").toUpperCase(), rg = get(r, "companyRegister").toUpperCase();
     lastStatus = st || lastStatus;
@@ -83,6 +88,7 @@ function parseSheet(text: string): Parsed {
     const zone = get(r, "zone");
     if (!cur || !zone) {
       skipped++;
+      if (skips.length < 8) skips.push({ row: hIdx + 2 + i, client: get(r, "clientName"), zone, reason: !zone ? "No zone name" : "No client name" });
       continue;
     }
     if (!cur.tenant) cur.tenant = get(r, "tenant");
@@ -94,7 +100,7 @@ function parseSheet(text: string): Parsed {
     });
     cur.zones.push({ zone, url: toUrl(get(r, "url")), server: get(r, "server"), telegram: get(r, "telegram"), botName: get(r, "botName"), botUsername: get(r, "botUsername"), tokens });
   }
-  return { clients: clients.filter((c) => c.zones.length || c.name), found, missing, skipped };
+  return { clients: clients.filter((c) => c.zones.length), found, missing, skipped, skips, usedFallback };
 }
 
 /* --------------------------------- UI --------------------------------- */
@@ -109,7 +115,9 @@ function ImportForm({ defaultProject, onClose }: { defaultProject: string; onClo
   const { toast } = useUi();
   const [proj, setProj] = useState(defaultProject || db.projects.find((p) => p.name.toUpperCase().includes("CMS"))?.id || "");
   const [file, setFile] = useState("");
-  const [parsed, setParsed] = useState<Parsed | null>(null);
+  const [text, setText] = useState<string | null>(null);
+  const [fallback, setFallback] = useState("");
+  const parsed = useMemo(() => (text === null ? null : parseSheet(text, fallback)), [text, fallback]);
   const [busy, setBusy] = useState("");
   const [done, setDone] = useState<string | null>(null);
 
@@ -131,7 +139,10 @@ function ImportForm({ defaultProject, onClose }: { defaultProject: string; onClo
   const read = async (f: File) => {
     setFile(f.name);
     setDone(null);
-    setParsed(parseSheet(await f.text()));
+    // "DATA CLIENT FOR BACKEND V2 - WARISAN.csv" → "WARISAN" (Google Sheets names exports "<file> - <tab>.csv")
+    const base = f.name.replace(/\.csv$/i, "");
+    setFallback(base.includes(" - ") ? base.split(" - ").pop()!.trim() : "");
+    setText(await f.text());
   };
 
   const run = async () => {
@@ -178,7 +189,7 @@ function ImportForm({ defaultProject, onClose }: { defaultProject: string; onClo
     }
     setBusy("");
     setDone(`${plan.length} ${plural(plan.length, "client")} and ${totals.zones} ${plural(totals.zones, "zone")} imported${totals.tokens ? `, ${totals.tokens} ${plural(totals.tokens, "token")} encrypted` : ""}.`);
-    setParsed(null);
+    setText(null);
     toast("Import complete");
   };
 
@@ -214,6 +225,15 @@ function ImportForm({ defaultProject, onClose }: { defaultProject: string; onClo
         </Field>
       </div>
       {file && <p className="text-xs text-slate-500">File: {file} · read in your browser only, never uploaded.</p>}
+      {parsed && !parsed.error && (
+        <Field label="Client name for rows without one">
+          <input className={inputCls} value={fallback} onChange={(e) => setFallback(e.target.value)} placeholder="e.g. WARISAN" />
+          <span className="mt-1 block text-xs text-slate-400">
+            For a tab kept for a single client where the CLIENT NAME column is empty. Filled from the tab name; leave blank if every row has a client name.
+            {parsed.usedFallback > 0 && <b className="text-pink-700"> Used for {parsed.usedFallback} {plural(parsed.usedFallback, "row")}.</b>}
+          </span>
+        </Field>
+      )}
 
       {parsed?.error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{parsed.error}</p>}
 
@@ -250,6 +270,14 @@ function ImportForm({ defaultProject, onClose }: { defaultProject: string; onClo
               </tbody>
             </table>
           </div>
+          {parsed.skips.length > 0 && (
+            <details className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              <summary className="cursor-pointer font-medium">Why were {parsed.skipped} {plural(parsed.skipped, "row")} skipped? (first {parsed.skips.length})</summary>
+              <ul className="mt-2 space-y-0.5">
+                {parsed.skips.map((k) => <li key={k.row}>Sheet row {k.row}: {k.reason}{k.zone ? ` (zone "${k.zone}")` : ""}{k.client ? ` (client "${k.client}")` : ""}</li>)}
+              </ul>
+            </details>
+          )}
           <p className="text-xs text-slate-400">Existing clients and zones are matched by name. Filled CSV cells replace saved values; blank cells keep what is already saved. Nothing is deleted.</p>
         </div>
       )}

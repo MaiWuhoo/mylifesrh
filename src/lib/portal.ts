@@ -155,9 +155,11 @@ export function buildPortal(db: Db, i: Intern, mentorName: string): PortalView {
 }
 
 /** What goes into portalAccess/{email}. `endsAt` is the first moment after the last day. */
-export function accessDoc(i: Intern, mentorUid: string) {
+export function accessDoc(i: Intern, mentorUid: string, mentorEmail = "") {
   return {
     mentorUid,
+    mentorEmail,
+    notifyMentor: i.portal?.emailMe !== false,
     internId: i.id,
     name: shortName(i),
     status: i.portal?.status === "active" && i.status === "Active" ? "active" : "revoked",

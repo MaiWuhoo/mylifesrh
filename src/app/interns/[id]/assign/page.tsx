@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
 import { Card, Empty, inputCls } from "@/components/ui";
-import { daysLeft, guessLinkType, safeUrl, shortName, stripProto, uid } from "@/lib/format";
+import { daysLeft, guessLinkType, safeUrl, shortName, stripProto, subLabel, uid } from "@/lib/format";
+import { internEmail, mentorDisplayName, notifyMessage, sendNotify } from "@/lib/notify";
 import { PRIORITIES, TASK_LINK_TYPES, type CheckItem, type Priority, type Task, type TaskLink, type TaskLinkType } from "@/lib/types";
 
 const PRIO: Record<string, { on: string; chip: string }> = {
@@ -36,8 +38,10 @@ function dueText(d: string) {
 export default function AssignTaskPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { db, add } = useData();
+  const { db, add, patch } = useData();
   const { toast } = useUi();
+  const { user } = useAuth();
+  const [notify, setNotify] = useState(true);
   const i0 = db.interns.find((x) => x.id === id);
 
   const [title, setTitle] = useState("");
@@ -96,8 +100,19 @@ export default function AssignTaskPage() {
       checklist: [...check, ...pendingItem],
     };
     try {
-      await add("tasks", data);
-      toast(it ? `Task assigned to ${name}` : "Task added");
+      const newId = await add("tasks", data);
+      const to = it ? internEmail(it) : "";
+      if (it && notify && to) {
+        const r = await sendNotify({
+          kind: "assigned", to, taskId: newId, internName: name, mentorName: mentorDisplayName(user?.name),
+          title: data.title, project: proj?.name, module: subLabel(db.projects, data), due: data.dueDate,
+          priority: data.priority, description: data.notes, checklist: (data.checklist ?? []).map((c) => c.t),
+        });
+        if (r.ok) await patch("tasks", newId, { emailedAt: new Date().toISOString() });
+        toast(r.ok ? `Task assigned and emailed to ${name}` : notifyMessage(r, name));
+      } else {
+        toast(it ? `Task assigned to ${name}` : "Task added");
+      }
       router.push(it ? `/interns/${it.id}` : "/tasks");
     } finally {
       setBusy(false);
@@ -227,6 +242,16 @@ export default function AssignTaskPage() {
             </ul>
             <button type="button" onClick={() => setNewLink({ type: "Docmost", url: "" })} className={`mt-2 ${dashed}`}>+ Add link</button>
           </div>
+
+          {it && (
+            <label className={`flex items-start gap-3 rounded-xl px-1 ${internEmail(it) ? "cursor-pointer" : "opacity-60"}`}>
+              <input type="checkbox" checked={notify && !!internEmail(it)} disabled={!internEmail(it)} onChange={(e) => setNotify(e.target.checked)} className="mt-0.5 h-[18px] w-[18px] flex-none accent-pink-600" />
+              <span className="text-sm">
+                <b className="font-medium">Notify {name} by email</b>
+                <span className="block text-xs text-slate-500">{internEmail(it) ? `Sends the task details to ${internEmail(it)}` : `No email on ${name}'s profile. Add one in Edit profile or Portal access.`}</span>
+              </span>
+            </label>
+          )}
 
           <div className="flex justify-end gap-2 border-t border-[#f4eef3] pt-4">
             <Link href={back} className="flex min-h-[44px] items-center rounded-xl border border-[#ece6f0] bg-white px-4 text-sm font-medium hover:bg-slate-50">Cancel</Link>

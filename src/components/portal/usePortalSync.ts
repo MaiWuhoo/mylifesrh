@@ -24,7 +24,7 @@ export function usePortalSync() {
       try {
         name = localStorage.getItem("devnest-mentor-name") || user.name;
       } catch {}
-      syncPortals(user.uid, name || "your mentor", db).catch((e: Error) => {
+      syncPortals(user.uid, name || "your mentor", db, user.email).catch((e: Error) => {
         if (warned.current) return;
         warned.current = true;
         toast(/permission/i.test(e.message) ? "Intern portal not updated: publish the new Firestore rules first." : `Intern portal not updated: ${e.message}`);

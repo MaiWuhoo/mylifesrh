@@ -10,6 +10,7 @@ import { DataProvider, useData } from "./providers/DataProvider";
 import { UiOutlet, UiProvider } from "./providers/UiProvider";
 import { VaultProvider } from "./providers/VaultProvider";
 import { Icon, type IconName } from "./ui";
+import { transferFor } from "@/lib/transfer";
 import { LocalPortalProvider, RemotePortalProvider } from "./portal/PortalProvider";
 import { PortalFrame } from "./portal/PortalShell";
 import { usePortalSync } from "./portal/usePortalSync";
@@ -131,6 +132,26 @@ function PreviewPortal({ children }: { children: ReactNode }) {
   );
 }
 
+/** Shown on your new account when your old account has allowed it to copy the workspace. */
+function TransferBanner() {
+  const { mode, user } = useAuth();
+  const pathname = usePathname();
+  const [from, setFrom] = useState("");
+  useEffect(() => {
+    if (mode !== "firebase" || !user) return;
+    let live = true;
+    transferFor(user.email).then((t) => { if (live) setFrom(t?.fromEmail ?? ""); }).catch(() => {});
+    return () => { live = false; };
+  }, [mode, user, pathname]);
+  if (!from || pathname === "/move") return null;
+  return (
+    <Link href="/move" className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900 hover:bg-teal-100">
+      <b>Your data from {from} is ready to copy into this account.</b>
+      <span className="ml-auto font-semibold">Copy it now →</span>
+    </Link>
+  );
+}
+
 function Frame({ children }: { children: ReactNode }) {
   usePortalSync();
   const [col, setCol] = useState(false);
@@ -185,6 +206,7 @@ function Frame({ children }: { children: ReactNode }) {
       )}
       <div className={`${col ? "lg:pl-16" : "lg:pl-64"} print:!pl-0`}>
         <main className="fade mx-auto max-w-[1680px] px-4 py-6 lg:px-8 2xl:px-10 print:max-w-none print:!p-0">
+          <TransferBanner />
           {error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">Database error: {error}. Check firestore.rules and the allowed email.</p>}
           {ready ? children : <p className="py-16 text-center text-sm text-slate-400">Loading your data…</p>}
         </main>
@@ -265,6 +287,9 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
           <button onClick={onToggle} title="Expand sidebar" aria-label="Expand sidebar" className="mb-1 hidden min-h-[40px] w-full items-center justify-center rounded-lg text-[#b8b3d6] hover:bg-white/10 lg:flex">
             <Icon name="right" />
           </button>
+        )}
+        {!col && mode !== "demo" && (
+          <Link href="/move" className="mb-0.5 flex min-h-[36px] items-center px-3 text-[13px] text-[#b8b3d6] hover:text-white">Move to another account</Link>
         )}
         <button onClick={signOut} title={mode === "demo" ? "Leave demo" : "Sign out"} className={`flex min-h-[42px] w-full items-center gap-3 rounded-lg text-[15px] text-[#e7e5f4] hover:bg-white/10 hover:text-white ${col ? "justify-center" : "px-3"}`}>
           <Icon name="logout" />

@@ -6,12 +6,11 @@ import { Suspense, useCallback, useEffect, useState, type FormEvent } from "reac
 import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
 import { FormActions } from "@/components/tasks";
-import { Badge, Btn, Card, Empty, Field, inputCls, PageHead } from "@/components/ui";
+import { Btn, Card, Empty, Field, inputCls, PageHead } from "@/components/ui";
 import { deleteImage, imgUrl, uploadImage } from "@/lib/images";
 import { renderMarkdown } from "@/lib/markdown";
 import { fmt, safeUrl, today } from "@/lib/format";
-import { C } from "@/lib/styles";
-import { LEARNING_CATEGORIES, LEARNING_STATUSES, type Learning, type LearningImage } from "@/lib/types";
+import { LEARNING_CATEGORIES, type Learning, type LearningImage } from "@/lib/types";
 
 const NO_STAGE = "No folder";
 const FOLD_KEY = "mylifesrh-learn-folds";
@@ -146,7 +145,7 @@ function LearningView() {
 
   return (
     <div className="space-y-4">
-      <PageHead title="Learning" sub={LEARNING_STATUSES.map((s) => `${db.learnings.filter((l) => l.status === s).length} ${s.toLowerCase()}`).join(" · ")}>
+      <PageHead title="Learning" sub={`${db.learnings.length} ${db.learnings.length === 1 ? "note" : "notes"} in ${stages.length} ${stages.length === 1 ? "folder" : "folders"}`}>
         <div className="flex gap-2">
           <Btn variant="outline" onClick={newFolder}>+ New folder</Btn>
           <Btn onClick={() => openNote()}>+ New note</Btn>
@@ -163,7 +162,6 @@ function LearningView() {
           {groups.length ? (
             groups.map(({ st, notes, total }) => {
               const open = filtering || !folded.includes(st);
-              const done = total.filter((l) => l.status === "Understood").length;
               return (
                 <div key={st || NO_STAGE} className="rounded-xl border border-pink-100 bg-white shadow-sm">
                   <div className="flex items-center gap-0.5 px-1.5 py-1">
@@ -171,7 +169,7 @@ function LearningView() {
                       <svg viewBox="0 0 24 24" className={`h-4 w-4 flex-none text-slate-400 transition-transform ${open ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
                       <svg viewBox="0 0 24 24" className={`h-5 w-5 flex-none ${st ? "text-pink-500" : "text-slate-400"}`} fill="currentColor" fillOpacity={0.15} stroke="currentColor" strokeWidth={1.8} aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
                       <span className={`truncate text-sm font-semibold ${st ? "text-slate-800" : "text-slate-500"}`}>{st || NO_STAGE}</span>
-                      <span className="ml-auto flex-none rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500" title={filtering ? `${notes.length} of ${total.length} notes match` : `${done} of ${total.length} understood`}>{filtering ? `${notes.length}/${total.length}` : `${done}/${total.length} ✓`}</span>
+                      <span className="ml-auto flex-none rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500" title={filtering ? `${notes.length} of ${total.length} notes match` : `${total.length} ${total.length === 1 ? "note" : "notes"}`}>{filtering ? `${notes.length}/${total.length}` : total.length}</span>
                     </button>
                     <button onClick={() => openNote(undefined, st)} title={`New note in ${st || NO_STAGE}`} aria-label={`New note in ${st || NO_STAGE}`} className="flex h-8 w-7 flex-none items-center justify-center rounded-lg text-lg text-pink-600 hover:bg-pink-50">+</button>
                     {st && (
@@ -198,7 +196,6 @@ function LearningView() {
                             <span className="min-w-0">
                               <span className="block truncate text-sm font-medium">{l.title}</span>
                               <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                                <Badge className={C.lstat[l.status]}>{l.status}</Badge>
                                 <span>{l.category}</span>
                                 {l.images.length > 0 && <span>· {l.images.length} image{l.images.length > 1 ? "s" : ""}</span>}
                               </span>
@@ -229,7 +226,6 @@ function LearningView() {
                 )}
                 <h2 className="text-xl font-bold">{cur.title}</h2>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                  <Badge className={C.lstat[cur.status]}>{cur.status}</Badge>
                   <span>{cur.category}</span>
                   <span>· {fmt(cur.date)}</span>
                   {cur.tags.split(",").map((t) => t.trim()).filter(Boolean).map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5">#{t}</span>)}
@@ -238,21 +234,20 @@ function LearningView() {
               <Btn variant="outline" onClick={() => openNote(cur)}>Edit</Btn>
             </div>
             {usedIn.length > 0 && <p className="mt-3 rounded-lg bg-teal-50 px-3 py-2 text-xs text-teal-800">Used in intern onboarding: {usedIn.map((o) => o.stage).join(", ")}</p>}
-            {cur.images.length > 0 &&
-              (cur.images.length === 1 ? (
-                <button onClick={() => setLb({ imgs: cur.images, i: 0 })} className="relative mt-4 block w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                  <img src={imgUrl(cur.images[0], "card")} alt="Poster" className="max-h-[460px] w-full object-cover object-top" />
-                  <span className="absolute bottom-2 right-2 rounded-md bg-slate-900/80 px-2 py-1 text-xs text-white">Click to enlarge</span>
-                </button>
-              ) : (
-                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {cur.images.map((im, i) => (
-                    <button key={i} onClick={() => setLb({ imgs: cur.images, i })} className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 hover:ring-2 hover:ring-pink-300">
-                      <img src={imgUrl(im, "card")} alt="" className="h-40 w-full object-cover object-top" />
+            {cur.images.length > 0 && (
+              // A4 pages shown whole, one under another, like reading the document
+              <div className="mt-5 space-y-5">
+                {cur.images.map((im, i) => (
+                  <figure key={i} className="mx-auto w-full max-w-[900px]">
+                    <button onClick={() => setLb({ imgs: cur.images, i })} className="group relative block w-full overflow-hidden rounded-md border border-slate-200 bg-white shadow-[0_2px_10px_rgba(30,27,58,0.08)]" aria-label={`Open page ${i + 1} full screen`}>
+                      <img src={imgUrl(im)} alt={cur.images.length > 1 ? `Page ${i + 1}` : "Poster"} loading={i ? "lazy" : "eager"} className="block h-auto w-full" style={im.width && im.height ? { aspectRatio: `${im.width} / ${im.height}` } : undefined} />
+                      <span className="absolute right-2 top-2 rounded-md bg-slate-900/75 px-2 py-1 text-xs text-white opacity-0 transition group-hover:opacity-100">Full screen</span>
                     </button>
-                  ))}
-                </div>
-              ))}
+                    {cur.images.length > 1 && <figcaption className="mt-1.5 text-center text-xs text-slate-400">Page {i + 1} of {cur.images.length}</figcaption>}
+                  </figure>
+                ))}
+              </div>
+            )}
             <div className="md mt-4 text-[15px] leading-relaxed text-slate-700" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.content) }} />
             {cur.links && (
               <div className="mt-4 border-t border-slate-100 pt-3">
@@ -403,9 +398,8 @@ function LearningForm({ n, stage = "", stages, demo, onSave, onCancel, onDelete 
           {stages.map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
       </Field>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <Field label="Category"><select className={inputCls} value={f.category} onChange={(e) => set("category", e.target.value)}>{LEARNING_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
-        <Field label="Status"><select className={inputCls} value={f.status} onChange={(e) => set("status", e.target.value)}>{LEARNING_STATUSES.map((c) => <option key={c}>{c}</option>)}</select></Field>
         <Field label="Date"><input type="date" required className={inputCls} value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
       </div>
       <div>

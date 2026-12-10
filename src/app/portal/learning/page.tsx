@@ -76,12 +76,15 @@ export default function PortalLearning() {
               <p className="text-xs text-slate-500"><span className="rounded-md bg-[#e6f6f2] px-2 py-0.5 font-semibold text-teal-800">{cur.folder}</span> · {cur.category}{cur.date ? ` · ${fmt(cur.date)}` : ""}</p>
               <h2 className="mt-2 text-2xl font-bold">{cur.title}</h2>
               {cur.images.length > 0 && (
-                <div className={`mt-4 grid gap-2 ${cur.images.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                <div className="mt-5 space-y-5">
                   {cur.images.map((im, k) => (
-                    <button key={k} onClick={() => setBig(imgUrl({ ...im, publicId: "" }))} className="overflow-hidden rounded-xl border border-[#e3efec] bg-[#f6f9f8]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={imgUrl({ ...im, publicId: "" }, "card")} alt="" className="max-h-[420px] w-full object-cover object-top" />
-                    </button>
+                    <figure key={k} className="mx-auto w-full max-w-[900px]">
+                      <button onClick={() => setBig(imgUrl({ ...im, publicId: "" }))} aria-label={`Open page ${k + 1} full screen`} className="block w-full overflow-hidden rounded-md border border-[#e3efec] bg-white shadow-[0_2px_10px_rgba(30,27,58,0.08)]">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={imgUrl({ ...im, publicId: "" })} alt={cur.images.length > 1 ? `Page ${k + 1}` : ""} loading={k ? "lazy" : "eager"} className="block h-auto w-full" style={im.width && im.height ? { aspectRatio: `${im.width} / ${im.height}` } : undefined} />
+                      </button>
+                      {cur.images.length > 1 && <figcaption className="mt-1.5 text-center text-xs text-slate-400">Page {k + 1} of {cur.images.length}</figcaption>}
+                    </figure>
                   ))}
                 </div>
               )}
@@ -107,7 +110,7 @@ export default function PortalLearning() {
       {big && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setBig(null)} role="dialog" aria-label="Image">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={big} alt="" className="max-h-full max-w-full rounded-lg" />
+          <img src={big} alt="" className="max-h-full max-w-full overflow-auto rounded-lg" />
         </div>
       )}
     </div>

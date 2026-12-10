@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { buildPortal, internCanMove, sharedNotes, type PortalNote, type PortalView } from "@/lib/portal";
 import { INTERN_TASK_FIELDS, internCreateTask, internUpdateTask, saveProgress, watchNotes, watchPortalView, watchProgress, watchTasks } from "@/lib/portalStore";
+import { notifySubmitted } from "@/lib/notify";
 import type { PortalProgress, Task } from "@/lib/types";
 import { useAuth } from "../providers/AuthProvider";
 import { useData } from "../providers/DataProvider";
@@ -86,6 +87,8 @@ export function RemotePortalProvider({ children }: { children: ReactNode }) {
     update: async (t, patch) => {
       guard(view, t, patch);
       await internUpdateTask(m, t.id, pick(patch));
+      // emails you (if you left it on); the server checks the task really is In Review
+      if (patch.status === "In Review" && t.status !== "In Review") notifySubmitted(t.id);
     },
     create: (data) => internCreateTask(m, data),
     href: (p) => p,

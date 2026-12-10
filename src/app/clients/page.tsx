@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-
+import { ClientsTable, hasToken, useClientActions, zoneMatches } from "@/components/clients";
 import { useClientImport } from "@/components/clientImport";
 import { useData } from "@/components/providers/DataProvider";
 import { VaultBar } from "@/components/secrets";
 import { Btn, Card, Empty, PageHead, Select } from "@/components/ui";
 import { plural } from "@/lib/format";
-import { useClientActions, hasToken, zoneMatches, ClientsTable } from "@/components/client";
 
 export default function ClientsPage() {
   return (
