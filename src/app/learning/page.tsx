@@ -235,13 +235,13 @@ function LearningView() {
             </div>
             {usedIn.length > 0 && <p className="mt-3 rounded-lg bg-teal-50 px-3 py-2 text-xs text-teal-800">Used in intern onboarding: {usedIn.map((o) => o.stage).join(", ")}</p>}
             {cur.images.length > 0 && (
-              // A4 pages shown whole, one under another, like reading the document
-              <div className="mt-5 space-y-5">
+              // A4 pages shown whole (never cropped), two side by side: 4 pages = 2 × 2. Click one to read it big.
+              <div className={`mt-5 grid gap-4 ${cur.images.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "mx-auto max-w-[560px]"}`}>
                 {cur.images.map((im, i) => (
-                  <figure key={i} className="mx-auto w-full max-w-[900px]">
+                  <figure key={i} className="min-w-0">
                     <button onClick={() => setLb({ imgs: cur.images, i })} className="group relative block w-full overflow-hidden rounded-md border border-slate-200 bg-white shadow-[0_2px_10px_rgba(30,27,58,0.08)]" aria-label={`Open page ${i + 1} full screen`}>
                       <img src={imgUrl(im)} alt={cur.images.length > 1 ? `Page ${i + 1}` : "Poster"} loading={i ? "lazy" : "eager"} className="block h-auto w-full" style={im.width && im.height ? { aspectRatio: `${im.width} / ${im.height}` } : undefined} />
-                      <span className="absolute right-2 top-2 rounded-md bg-slate-900/75 px-2 py-1 text-xs text-white opacity-0 transition group-hover:opacity-100">Full screen</span>
+                      <span className="absolute right-2 top-2 rounded-md bg-slate-900/75 px-2 py-1 text-xs text-white opacity-0 transition group-hover:opacity-100">Click to read</span>
                     </button>
                     {cur.images.length > 1 && <figcaption className="mt-1.5 text-center text-xs text-slate-400">Page {i + 1} of {cur.images.length}</figcaption>}
                   </figure>

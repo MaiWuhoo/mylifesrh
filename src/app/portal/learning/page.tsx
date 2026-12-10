@@ -76,9 +76,9 @@ export default function PortalLearning() {
               <p className="text-xs text-slate-500"><span className="rounded-md bg-[#e6f6f2] px-2 py-0.5 font-semibold text-teal-800">{cur.folder}</span> · {cur.category}{cur.date ? ` · ${fmt(cur.date)}` : ""}</p>
               <h2 className="mt-2 text-2xl font-bold">{cur.title}</h2>
               {cur.images.length > 0 && (
-                <div className="mt-5 space-y-5">
+                <div className={`mt-5 grid gap-4 ${cur.images.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "mx-auto max-w-[560px]"}`}>
                   {cur.images.map((im, k) => (
-                    <figure key={k} className="mx-auto w-full max-w-[900px]">
+                    <figure key={k} className="min-w-0">
                       <button onClick={() => setBig(imgUrl({ ...im, publicId: "" }))} aria-label={`Open page ${k + 1} full screen`} className="block w-full overflow-hidden rounded-md border border-[#e3efec] bg-white shadow-[0_2px_10px_rgba(30,27,58,0.08)]">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={imgUrl({ ...im, publicId: "" })} alt={cur.images.length > 1 ? `Page ${k + 1}` : ""} loading={k ? "lazy" : "eager"} className="block h-auto w-full" style={im.width && im.height ? { aspectRatio: `${im.width} / ${im.height}` } : undefined} />
