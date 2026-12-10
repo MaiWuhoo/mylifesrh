@@ -1,7 +1,18 @@
 "use client";
 
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as fbSignOut } from "firebase/auth";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut as fbSignOut,
+} from "firebase/auth";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { getFirebase, isFirebaseConfigured } from "@/lib/firebase";
 import { readAccess, type AccessInfo } from "@/lib/portalStore";
 
@@ -26,14 +37,26 @@ interface AuthState {
 }
 
 const MODE_KEY = "mylifesrh-mode";
-const ROLE_KEY = "devnest-demo-role";
+const ROLE_KEY = "OrvexaPath-demo-role";
 const allowedEmails = (process.env.NEXT_PUBLIC_ALLOWED_EMAILS ?? "")
   .split(",")
   .map((e) => e.trim().toLowerCase())
   .filter(Boolean);
-const DEMO_USER: AppUser = { uid: "demo", email: "demo@local", name: "Demo", role: "mentor" };
-const DEMO_INTERN: AppUser = { uid: "demo-intern", email: "intern@local", name: "Intern", role: "intern", access: { mentorUid: "demo", internId: "" } };
-const demoUser = (role?: string | null) => (role === "intern" ? DEMO_INTERN : DEMO_USER);
+const DEMO_USER: AppUser = {
+  uid: "demo",
+  email: "demo@local",
+  name: "Demo",
+  role: "mentor",
+};
+const DEMO_INTERN: AppUser = {
+  uid: "demo-intern",
+  email: "intern@local",
+  name: "Intern",
+  role: "intern",
+  access: { mentorUid: "demo", internId: "" },
+};
+const demoUser = (role?: string | null) =>
+  role === "intern" ? DEMO_INTERN : DEMO_USER;
 
 const Ctx = createContext<AuthState | null>(null);
 
@@ -92,16 +115,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         acc = null;
       }
       if (acc?.active) {
-        setUser({ ...base, role: "intern", access: { mentorUid: acc.mentorUid, internId: acc.internId } });
+        setUser({
+          ...base,
+          role: "intern",
+          access: { mentorUid: acc.mentorUid, internId: acc.internId },
+        });
       } else if (acc) {
-        setError(`Portal access for ${u.email} has ended. Ask your mentor if you still need it.`);
+        setError(
+          `Portal access for ${u.email} has ended. Ask your mentor if you still need it.`,
+        );
         await fbSignOut(auth);
         setUser(null);
       } else if (!allowedEmails.length) {
         // no allowed list set: keep the old behaviour (anyone signing in is the workspace owner)
         setUser({ ...base, role: "mentor" });
       } else {
-        setError(`${u.email} has no access. Interns: ask your mentor to give portal access to this Google account.`);
+        setError(
+          `${u.email} has no access. Interns: ask your mentor to give portal access to this Google account.`,
+        );
         await fbSignOut(auth);
         setUser(null);
       }
@@ -138,7 +169,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await fbSignOut(getFirebase().auth);
   };
 
-  return <Ctx.Provider value={{ mode, user, loading, error, signIn, startDemo, signOut }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider
+      value={{ mode, user, loading, error, signIn, startDemo, signOut }}
+    >
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export function useAuth() {

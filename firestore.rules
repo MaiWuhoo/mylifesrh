@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// DevNest Firestore rules: your workspace + the Intern Portal.
+// OrvexaPath Firestore rules: your workspace + the Intern Portal.
 //
 // 1. REPLACE the emails in isOwner() below with YOUR Google account(s), lowercase, the same as
 //    NEXT_PUBLIC_ALLOWED_EMAILS. Moving to a work email? List both, e.g.

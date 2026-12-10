@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
-    // DevNest signs in with Firebase in the browser, so the server never renders
+    // OrvexaPath signs in with Firebase in the browser, so the server never renders
     // the pages themselves. Only check pages that ask for it with `export const instant`.
     instantInsights: { validationLevel: "manual-warning" },
   },

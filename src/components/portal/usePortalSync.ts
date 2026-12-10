@@ -15,20 +15,30 @@ export function usePortalSync() {
   const { db, ready } = useData();
   const { toast } = useUi();
   const warned = useRef(false);
-  const on = mode === "firebase" && user?.role === "mentor" && ready && db.interns.some((i) => i.portal && i.portal.status !== "off");
+  const on =
+    mode === "firebase" &&
+    user?.role === "mentor" &&
+    ready &&
+    db.interns.some((i) => i.portal && i.portal.status !== "off");
 
   useEffect(() => {
     if (!on || !user) return;
     const t = setTimeout(() => {
       let name = user.name;
       try {
-        name = localStorage.getItem("devnest-mentor-name") || user.name;
+        name = localStorage.getItem("OrvexaPath-mentor-name") || user.name;
       } catch {}
-      syncPortals(user.uid, name || "your mentor", db, user.email).catch((e: Error) => {
-        if (warned.current) return;
-        warned.current = true;
-        toast(/permission/i.test(e.message) ? "Intern portal not updated: publish the new Firestore rules first." : `Intern portal not updated: ${e.message}`);
-      });
+      syncPortals(user.uid, name || "your mentor", db, user.email).catch(
+        (e: Error) => {
+          if (warned.current) return;
+          warned.current = true;
+          toast(
+            /permission/i.test(e.message)
+              ? "Intern portal not updated: publish the new Firestore rules first."
+              : `Intern portal not updated: ${e.message}`,
+          );
+        },
+      );
     }, 1500);
     return () => clearTimeout(t);
   }, [on, db, user, toast]);

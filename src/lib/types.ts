@@ -1,29 +1,90 @@
-export const TASK_STATUSES = ["Backlog", "Active", "In Progress", "In Review", "On Hold", "Complete"] as const;
+export const TASK_STATUSES = [
+  "Backlog",
+  "Active",
+  "In Progress",
+  "In Review",
+  "On Hold",
+  "Complete",
+] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const PRIORITIES = ["High", "Medium", "Low"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
-export const PHASES = ["Planning", "Development", "Testing/UAT", "Live", "Maintenance", "On Hold"] as const;
+export const PHASES = [
+  "Planning",
+  "Development",
+  "Testing/UAT",
+  "Live",
+  "Maintenance",
+  "On Hold",
+] as const;
 export type Phase = (typeof PHASES)[number];
 
 export const ROLES = ["PIC", "Developer"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const LINK_CATEGORIES = ["Docmost", "Discord", "Repo", "Staging", "Production", "Other"] as const;
-export const PLINK_GROUPS = ["Documentation", "Code", "Environment", "Design", "Communication", "Other"];
-export const TASK_LINK_TYPES = ["OpenProject", "Docmost", "Discord", "GitHub / PR", "Figma", "Other"] as const;
+export const LINK_CATEGORIES = [
+  "Docmost",
+  "Discord",
+  "Repo",
+  "Staging",
+  "Production",
+  "Other",
+] as const;
+export const PLINK_GROUPS = [
+  "Documentation",
+  "Code",
+  "Environment",
+  "Design",
+  "Communication",
+  "Other",
+];
+export const TASK_LINK_TYPES = [
+  "OpenProject",
+  "Docmost",
+  "Discord",
+  "GitHub / PR",
+  "Figma",
+  "Other",
+] as const;
 export type TaskLinkType = (typeof TASK_LINK_TYPES)[number];
 
-export const LEARNING_CATEGORIES = ["Database", "API Design", "Auth & Security", "Architecture", "Performance", "DevOps", "Testing", "Other"] as const;
-export const LEARNING_STATUSES = ["To learn", "Learning", "Understood"] as const;
+export const LEARNING_CATEGORIES = [
+  "Database",
+  "API Design",
+  "Auth & Security",
+  "Architecture",
+  "Performance",
+  "DevOps",
+  "Testing",
+  "Other",
+] as const;
+export const LEARNING_STATUSES = [
+  "To learn",
+  "Learning",
+  "Understood",
+] as const;
 export type LearningStatus = (typeof LEARNING_STATUSES)[number];
 
 export const EVENT_TYPES = ["Meeting", "Deadline", "Leave", "Other"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
-export const ONB_STAGES = ["Day 1", "Week 1", "Week 2", "Weeks 3–4", "Reference"] as const;
-export const ONB_TYPES = ["Docmost", "Google Doc", "Video", "Repo", "Learning Note", "Other"] as const;
+export const ONB_STAGES = [
+  "Day 1",
+  "Week 1",
+  "Week 2",
+  "Weeks 3–4",
+  "Reference",
+] as const;
+export const ONB_TYPES = [
+  "Docmost",
+  "Google Doc",
+  "Video",
+  "Repo",
+  "Learning Note",
+  "Other",
+] as const;
 export const INTERN_STATUSES = ["Active", "Completed"] as const;
 export const ENVS = ["Staging", "Development", "UAT", "Production"] as const;
 export const COMPANY_REGISTER = ["DONE", "PENDING", "—"] as const;
@@ -219,7 +280,7 @@ export interface PortalPerms {
   /** See team-mates' tasks on the same project (read only). */
   seeTeam: boolean;
 }
-/** What an intern can see and do in the DevNest Intern Portal. */
+/** What an intern can see and do in the OrvexaPath Intern Portal. */
 export interface PortalAccess {
   status: "off" | "active" | "revoked";
   /** The Google account they sign in with. */
@@ -320,6 +381,18 @@ export interface Collections {
   portalProgress: PortalProgress;
 }
 export type CollectionName = keyof Collections;
-export const COLLECTIONS: CollectionName[] = ["tasks", "projects", "clients", "events", "learnings", "learningFolders", "onboarding", "interns", "links", "notes", "portalProgress"];
+export const COLLECTIONS: CollectionName[] = [
+  "tasks",
+  "projects",
+  "clients",
+  "events",
+  "learnings",
+  "learningFolders",
+  "onboarding",
+  "interns",
+  "links",
+  "notes",
+  "portalProgress",
+];
 
 export type Db = { [K in CollectionName]: Collections[K][] };
