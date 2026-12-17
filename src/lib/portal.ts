@@ -93,6 +93,8 @@ export interface PortalNote {
   folder: string;
   category: string;
   date: string;
+  /** When the note was created, for oldest-first order. */
+  createdAt?: string;
   tags: string;
   content: string;
   links: string;
@@ -147,6 +149,7 @@ export function sharedNotes(db: Db, i: Intern): PortalNote[] {
       folder: n.stage ?? "",
       category: n.category,
       date: n.date,
+      createdAt: n.createdAt ?? "",
       tags: n.tags ?? "",
       content: n.content ?? "",
       links: n.links ?? "",
