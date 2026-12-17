@@ -192,28 +192,33 @@ function SideNav() {
             <p className="mb-1 px-3 pt-1 text-[11px] font-semibold uppercase tracking-wider text-[#c4bfe3]">
               {group}
             </p>
-            {items.map(([icon, h, label]) => {
-              const on = active(h);
-              const count =
-                icon === "tasks" ? todo : icon === "check" ? onbLeft : 0;
-              return (
-                <Link
-                  key={h}
-                  href={href(h)}
-                  className={`relative mb-0.5 flex min-h-[42px] items-center gap-3 rounded-xl px-3 text-[15px] ${on ? "bg-teal-600 font-medium text-white shadow-lg shadow-teal-600/20" : "text-[#e7e5f4] hover:bg-white/10 hover:text-white"}`}
-                >
-                  <Icon name={icon} />
-                  <span className="flex-1 truncate">{label}</span>
-                  {count > 0 && (
-                    <span
-                      className={`rounded-full px-2 text-xs font-semibold tabular-nums ${on ? "bg-white/25 text-white" : "bg-teal-700 text-white"}`}
-                    >
-                      {count}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
+            {items
+              .filter(
+                ([icon]) =>
+                  icon !== "check" || (view?.onboarding.length ?? 0) > 0,
+              )
+              .map(([icon, h, label]) => {
+                const on = active(h);
+                const count =
+                  icon === "tasks" ? todo : icon === "check" ? onbLeft : 0;
+                return (
+                  <Link
+                    key={h}
+                    href={href(h)}
+                    className={`relative mb-0.5 flex min-h-[42px] items-center gap-3 rounded-xl px-3 text-[15px] ${on ? "bg-teal-600 font-medium text-white shadow-lg shadow-teal-600/20" : "text-[#e7e5f4] hover:bg-white/10 hover:text-white"}`}
+                  >
+                    <Icon name={icon} />
+                    <span className="flex-1 truncate">{label}</span>
+                    {count > 0 && (
+                      <span
+                        className={`rounded-full px-2 text-xs font-semibold tabular-nums ${on ? "bg-white/25 text-white" : "bg-teal-700 text-white"}`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
           </div>
         ))}
       </nav>

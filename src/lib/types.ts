@@ -137,6 +137,8 @@ export interface Task extends Base {
   completedAt: DateStr | null;
   links: TaskLink[];
   notes: string;
+  /** Milestone of the task's project that this task counts towards. */
+  milestoneId?: string | null;
   /** Sub-module this task belongs to (Project › Module › Sub). */
   subId?: string | null;
   /** Another task this one is waiting on. */
@@ -186,6 +188,28 @@ export interface Credential {
   secrets: { password?: Encrypted };
 }
 
+export const MILESTONE_KINDS = [
+  "Design",
+  "Development",
+  "Testing",
+  "Enhancement",
+  "Release",
+] as const;
+export type MilestoneKind = (typeof MILESTONE_KINDS)[number];
+/** A stage of a project. Its status and progress come from the tasks linked to it. */
+export interface Milestone {
+  id: string;
+  title: string;
+  kind: MilestoneKind;
+  start: DateStr | null;
+  end: DateStr | null;
+  notes?: string;
+  /** Set by hand for a milestone with no tasks (e.g. a release). */
+  doneOn?: DateStr | null;
+  /** Version this milestone belongs to, e.g. "2.7.6". Empty for none. */
+  version?: string;
+}
+
 export interface Project extends Base {
   name: string;
   role: Role;
@@ -198,6 +222,10 @@ export interface Project extends Base {
   links: ProjectLink[];
   modules: Module[];
   creds: Credential[];
+  /** Project timeline. Older projects have none. */
+  milestones?: Milestone[];
+  /** Versions whose "update Live version?" prompt you dismissed. */
+  liveAskSkipped?: string[];
 }
 
 export type SecretField = "access" | "eaduan" | "bot";

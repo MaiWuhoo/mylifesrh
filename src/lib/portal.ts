@@ -7,6 +7,12 @@
  *   users/{mentorUid}/tasks/{id}    tasks; interns read their own and change only a few fields
  */
 import { daysBetween, projectIdsOf, roleOn, shortName, today } from "./format";
+import {
+  currentVersion,
+  projectMilestones,
+  versionGroups,
+  type MilestoneView,
+} from "./milestones";
 import type { Db, Intern, PortalPerms, Task, TaskStatus } from "./types";
 
 export const DEFAULT_PERMS: PortalPerms = {
@@ -59,6 +65,8 @@ export interface PortalProject {
       backend: string;
     }[];
   }[];
+  /** Project timeline, worked out from the tasks (read only for the intern). */
+  milestones?: MilestoneView[];
 }
 export interface PortalEvent {
   id: string;
@@ -204,6 +212,9 @@ export function buildPortal(db: Db, i: Intern, mentorName: string): PortalView {
               url: l.url,
               notes: l.notes ?? "",
             })),
+          milestones:
+            currentVersion(versionGroups(projectMilestones(p, db.tasks)))
+              ?.items ?? [],
           modules: p.modules.map((m) => {
             const ids = new Set(m.subs.map((x) => x.id));
             const mt = ts.filter((t) => t.subId && ids.has(t.subId));
