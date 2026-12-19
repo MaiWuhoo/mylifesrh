@@ -3,7 +3,7 @@
 import { getFirebase, isFirebaseConfigured } from "./firebase";
 
 export interface NotifyPayload {
-  kind: "assigned" | "review" | "note" | "test";
+  kind: "assigned" | "review" | "note" | "link" | "test";
   to?: string;
   taskId?: string;
   internName?: string;

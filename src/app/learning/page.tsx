@@ -1,33 +1,88 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element -- images come from Cloudinary (already optimised) or data URLs in demo mode */
-import { useSearchParams } from "next/navigation";
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useState,
-  type FormEvent,
-} from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState, type FormEvent } from "react";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
 import { FormActions } from "@/components/tasks";
-import { Btn, Card, Empty, Field, inputCls, PageHead } from "@/components/ui";
-import { deleteImage, imgUrl, uploadImage } from "@/lib/images";
-import { renderMarkdown } from "@/lib/markdown";
-import { byCreated, fmt, safeUrl, today } from "@/lib/format";
+import { Btn, Field, inputCls } from "@/components/ui";
 import {
-  LEARNING_CATEGORIES,
-  type Learning,
-  type LearningImage,
-} from "@/lib/types";
+  Box,
+  byName,
+  byUpdated,
+  card,
+  inFolder,
+  LIB_BOOK,
+  LibHead,
+  LibSearch,
+  PathwayCards,
+  PathwayFolders,
+  PATHWAYS,
+  pathOf,
+  type LibFolder,
+  type PathKey,
+  NoteDetail,
+  NoteTable,
+  NO_FOLDER,
+  RowMenu,
+  tagCounts,
+  TextBtn,
+  type LNote,
+  type Res,
+} from "@/components/learning";
+import { NoteForm, type NoteSave } from "@/components/noteForm";
+import { deleteImage } from "@/lib/images";
+import { normLink, PLATFORM_STYLE } from "@/lib/links";
+import { mentorDisplayName, notifyMessage, sendNotify } from "@/lib/notify";
+import { byCreated } from "@/lib/format";
+import type { Db, Learning } from "@/lib/types";
 
-const NO_STAGE = "No folder";
-const FOLD_KEY = "mylifesrh-learn-folds";
-const stageOf = (l: Learning) => (l.stage ?? "").trim();
-/** "S2 - API" sorts before "S10 - Ops". */
-const byStage = (a: string, b: string) =>
-  a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+const A = "pink" as const;
+
+export const toLNote = (l: Learning): LNote => ({
+  ...l,
+  folder: (l.stage ?? "").trim(),
+  tags: l.tags ?? "",
+  content: l.content ?? "",
+  links: l.links ?? "",
+  images: l.images ?? [],
+});
+
+/** Folders in the order they were made (the first one on top), then any only named on a note. */
+export function folderOrder(db: Db) {
+  const seen = new Map<string, string>();
+  [...db.learningFolders]
+    .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""))
+    .forEach((f) => {
+      const n = f.name.trim();
+      if (n && !seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+    });
+  const extra = db.learnings
+    .map((l) => (l.stage ?? "").trim())
+    .filter((n) => n && !seen.has(n.toLowerCase()))
+    .sort(byName);
+  for (const n of extra)
+    if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+  return [...seen.values()];
+}
+
+/** Quick Access: your pinned links from the Links page. */
+export function quickAccess(db: Db): Res[] {
+  const all = db.links.map(normLink);
+  const pinned = all.filter((l) => l.pinned);
+  const list = (
+    pinned.length
+      ? pinned
+      : all.filter((l) =>
+          ["Documentation", "Tools & Workspaces"].includes(l.group),
+        )
+  ).slice(0, 6);
+  return list.map((l) => {
+    const st = PLATFORM_STYLE[l.platform];
+    return { title: l.name, url: l.url, short: st?.short, cls: st?.cls };
+  });
+}
 
 export default function LearningPage() {
   return (
@@ -39,91 +94,61 @@ export default function LearningPage() {
 
 function LearningView() {
   const params = useSearchParams();
+  const router = useRouter();
   const { db, add, patch, del, demo } = useData();
+  const { user } = useAuth();
   const { openModal, closeModal, toast, confirm } = useUi();
   const [q, setQ] = useState("");
-  const [cat, setCat] = useState("All");
-  const [sel, setSel] = useState<string | null>(params.get("note"));
-  const [lb, setLb] = useState<{ imgs: LearningImage[]; i: number } | null>(
-    null,
-  );
-  const [folded, setFolded] = useState<string[]>([]);
-  useEffect(() => {
-    try {
-      const v = JSON.parse(localStorage.getItem(FOLD_KEY) ?? "[]");
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (Array.isArray(v)) setFolded(v.filter((x) => typeof x === "string"));
-    } catch {}
-  }, []);
-  const toggleFold = (st: string) =>
-    setFolded((xs) => {
-      const next = xs.includes(st) ? xs.filter((x) => x !== st) : [...xs, st];
-      try {
-        localStorage.setItem(FOLD_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+  const path = PATHWAYS.find((x) => x.key === params.get("path"));
 
-  const ql = q.toLowerCase();
-  const list = db.learnings
-    .filter(
-      (l) =>
-        (cat === "All" || l.category === cat) &&
-        `${l.title} ${l.tags} ${l.content} ${l.category} ${stageOf(l)}`
-          .toLowerCase()
-          .includes(ql),
-    )
-    .sort(byCreated);
-  const filtering = !!q.trim() || cat !== "All";
-  // a folder exists if it was created, or if a note still points at it (notes from before folders were separate)
-  const stages = [
-    ...new Map(
-      [
-        ...db.learningFolders.map((f) => f.name.trim()),
-        ...db.learnings.map(stageOf),
-      ]
-        .filter(Boolean)
-        .map((n) => [n.toLowerCase(), n]),
-    ).values(),
-  ].sort(byStage);
+  const notes = db.learnings.map(toLNote);
+  const folders = folderOrder(db);
+  const tags = tagCounts(notes);
+  const noteId = params.get("note");
+  const cur = noteId ? notes.find((n) => n.id === noteId) : undefined;
+  const author =
+    db.profile?.[0]?.name || mentorDisplayName(user?.name) || "You";
+  const open = (id: string) => router.push(`/learning?note=${id}`);
+  const hrefOf = (id: string) => `/learning?note=${id}`;
   const sameName = (a: string, b: string) =>
     a.toLowerCase() === b.toLowerCase();
-  const groups = [...stages, ""]
-    .map((st) => ({
-      st,
-      notes: list.filter((l) => sameName(stageOf(l), st)),
-      total: db.learnings.filter((l) => sameName(stageOf(l), st)),
-    }))
-    .filter((g) => g.notes.length > 0 || (!filtering && g.st));
-  const cur = db.learnings.find((l) => l.id === sel);
-  const usedIn = cur
-    ? db.onboarding.filter((o) => o.learningId === cur.id)
-    : [];
-
+  /** The folder's pathway (folders without one are General). */
+  const folderPath = (name: string): PathKey =>
+    pathOf(
+      db.learningFolders.find((f) => sameName(f.name.trim(), name))?.pathway,
+    ).key;
+  const folderDesc = (name: string) =>
+    db.learningFolders.find((f) => sameName(f.name.trim(), name))
+      ?.description ?? "";
+  const goPath = (k?: PathKey) =>
+    router.push(k ? `/learning?path=${k}` : "/learning");
   const folderDocs = (name: string) =>
     db.learningFolders.filter((f) => sameName(f.name.trim(), name));
   const notesIn = (name: string) =>
-    db.learnings.filter((l) => sameName(stageOf(l), name));
+    db.learnings.filter((l) => sameName((l.stage ?? "").trim(), name));
 
+  /* ----- folders ----- */
   const newFolder = () =>
     openModal(
       <StageForm
-        stages={stages}
+        stages={folders}
+        pathway={path?.key ?? "general"}
         onCancel={closeModal}
-        onSave={async (name) => {
-          await add("learningFolders", { name });
+        onSave={async (name, meta) => {
+          await add("learningFolders", { name, ...meta });
           closeModal();
           toast(`Folder ${name} created`);
         }}
       />,
       { title: "New folder" },
     );
-
   const editFolder = (from: string) =>
     openModal(
       <StageForm
         from={from}
-        stages={stages}
+        stages={folders}
+        pathway={folderPath(from)}
+        description={folderDesc(from)}
         onCancel={closeModal}
         onDelete={async () => {
           const n = notesIn(from).length;
@@ -135,7 +160,7 @@ function LearningView() {
                   <>
                     {" "}
                     The {n} note{n > 1 ? "s" : ""} inside will not be deleted.{" "}
-                    {n > 1 ? "They move" : "It moves"} to “{NO_STAGE}”.
+                    {n > 1 ? "They move" : "It moves"} to “{NO_FOLDER}”.
                   </>
                 )}
               </>,
@@ -148,433 +173,391 @@ function LearningView() {
           closeModal();
           toast("Folder deleted");
         }}
-        onSave={async (to) => {
-          const target = stages.find(
+        onSave={async (to, meta) => {
+          const target = folders.find(
             (x) => !sameName(x, from) && sameName(x, to),
           );
-          for (const l of notesIn(from))
-            await patch("learnings", l.id, { stage: target ?? to });
+          if (to !== from)
+            for (const l of notesIn(from))
+              await patch("learnings", l.id, { stage: target ?? to });
           const docs = folderDocs(from);
           if (target) for (const f of docs) await del("learningFolders", f.id);
           else if (docs.length)
-            await patch("learningFolders", docs[0].id, { name: to });
-          else await add("learningFolders", { name: to });
-          setFolded((xs) => xs.filter((x) => x !== from));
+            await patch("learningFolders", docs[0].id, { name: to, ...meta });
+          else await add("learningFolders", { name: to, ...meta });
           closeModal();
-          toast(target ? `Merged into ${target}` : `Folder renamed to ${to}`);
+          toast(
+            target
+              ? `Merged into ${target}`
+              : to !== from
+                ? `Folder renamed to ${to}`
+                : "Folder saved",
+          );
         }}
       />,
       { title: "Edit folder" },
     );
 
-  const openNote = (n?: Learning, stage = "") =>
+  /* ----- notes ----- */
+  const tellInterns = async (d: Omit<Learning, "id">) => {
+    const st = (d.stage ?? "").trim().toLowerCase();
+    const to = db.interns.filter(
+      (i) =>
+        i.portal?.status === "active" &&
+        (i.portal?.learningFolders ?? []).some((f) => f.toLowerCase() === st),
+    );
+    if (!st || !to.length) {
+      toast("No intern can read this folder yet, so no email was sent.");
+      return;
+    }
+    let sent = 0;
+    let last: Awaited<ReturnType<typeof sendNotify>> | null = null;
+    for (const i of to) {
+      const email = i.portal?.email || i.email;
+      if (!email) continue;
+      last = await sendNotify({
+        kind: "note",
+        to: email,
+        internName: i.name,
+        mentorName: mentorDisplayName(user?.name),
+        note: `New learning note: ${d.title}${d.stage ? ` (in ${d.stage})` : ""}.${d.summary ? ` ${d.summary}` : ""} Open Learning in your portal to read it.`,
+      });
+      if (last.ok) sent++;
+    }
+    toast(
+      sent
+        ? `Emailed ${sent} intern${sent > 1 ? "s" : ""}`
+        : last
+          ? notifyMessage(last, "your interns")
+          : "No intern email on file.",
+    );
+  };
+
+  const delNote = async (n: Learning) => {
+    if (
+      !(await confirm(
+        <>
+          Delete <b>{n.title}</b>?
+        </>,
+      ))
+    )
+      return false;
+    await Promise.all(n.images.map((im) => deleteImage(im, demo)));
+    if (n.pdf)
+      await deleteImage(
+        { url: n.pdf.url, publicId: n.pdf.publicId ?? "" },
+        demo,
+      );
+    for (const o of db.onboarding.filter((x) => x.learningId === n.id))
+      await patch("onboarding", o.id, { learningId: null });
+    await del("learnings", n.id);
+    toast("Deleted");
+    return true;
+  };
+
+  const noteForm = (
+    n?: Learning,
+    opts: { folder?: string; mode?: "write" | "a4" | "link" } = {},
+  ) =>
     openModal(
-      <LearningForm
+      <NoteForm
         n={n}
-        stage={stage}
-        stages={stages}
+        folder={opts.folder ?? ""}
+        mode={opts.mode}
+        folders={folders}
+        notes={notes}
+        allTags={tags.map(([t]) => t)}
         demo={demo}
         onCancel={closeModal}
         onDelete={
           n
             ? async () => {
-                if (
-                  !(await confirm(
-                    <>
-                      Delete <b>{n.title}</b>?
-                    </>,
-                  ))
-                )
-                  return;
-                await Promise.all(n.images.map((im) => deleteImage(im, demo)));
-                for (const o of db.onboarding.filter(
-                  (x) => x.learningId === n.id,
-                ))
-                  await patch("onboarding", o.id, { learningId: null });
-                await del("learnings", n.id);
-                setSel(null);
-                closeModal();
-                toast("Deleted");
+                if (await delNote(n)) {
+                  closeModal();
+                  if (noteId === n.id) router.push("/learning");
+                }
               }
             : undefined
         }
-        onSave={async (d, removed) => {
+        onSave={async ({ data, removed, notify }: NoteSave) => {
           await Promise.all(removed.map((im) => deleteImage(im, demo)));
-          if (n) await patch("learnings", n.id, d);
-          else setSel(await add("learnings", d));
+          const st = (data.stage ?? "").trim();
+          if (st && !folderDocs(st).length && !notesIn(st).length)
+            await add("learningFolders", { name: st });
+          let id = n?.id;
+          if (n) await patch("learnings", n.id, data);
+          else id = await add("learnings", data);
           closeModal();
-          toast(n ? "Saved" : "Note added");
+          toast(
+            data.draft
+              ? "Draft saved"
+              : n && !n.draft
+                ? "Saved"
+                : "Note published",
+          );
+          if (notify) await tellInterns(data);
+          if (!n && id) open(id);
         }}
       />,
-      { title: n ? "Edit note" : "New note", wide: true },
+      { title: n ? "Edit note" : "New note", xl: true },
+    );
+
+  const rawOf = (id: string) => db.learnings.find((l) => l.id === id);
+  const togglePin = async (n: LNote) => {
+    await patch("learnings", n.id, { pinned: !n.pinned });
+    toast(n.pinned ? "Unpinned" : "Pinned to Featured");
+  };
+  const menu = (n: LNote) => (
+    <RowMenu
+      label={`Actions for ${n.title}`}
+      items={[
+        ["Open", () => open(n.id)],
+        ["Edit", () => noteForm(rawOf(n.id))],
+        [n.pinned ? "Unpin" : "Pin to Featured", () => togglePin(n)],
+        [
+          "Delete",
+          () => {
+            const r = rawOf(n.id);
+            if (r) delNote(r);
+          },
+          true,
+        ],
+      ]}
+    />
+  );
+
+  /* ----- detail ----- */
+  if (noteId) {
+    if (!cur)
+      return (
+        <div className={`${card(A)} text-center text-sm text-slate-500`}>
+          This note was deleted or moved.{" "}
+          <button
+            onClick={() => router.push("/learning")}
+            className="font-semibold text-pink-600 hover:underline"
+          >
+            Back to Learning
+          </button>
+        </div>
+      );
+    const raw = rawOf(cur.id)!;
+    const used = db.onboarding.filter((o) => o.learningId === cur.id);
+    return (
+      <NoteDetail
+        a={A}
+        n={cur}
+        notes={notes}
+        author={author}
+        backHref={`/learning?path=${folderPath(cur.folder)}`}
+        hrefOf={hrefOf}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Btn variant="outline" onClick={() => togglePin(cur)}>
+              📌 {cur.pinned ? "Unpin" : "Pin"}
+            </Btn>
+            <Btn onClick={() => noteForm(raw)}>✎ Edit</Btn>
+            <RowMenu
+              label="More actions"
+              items={[
+                [
+                  "Copy link",
+                  () => {
+                    navigator.clipboard
+                      ?.writeText(`${location.origin}/learning?note=${cur.id}`)
+                      .then(() => toast("Link copied"))
+                      .catch(() => toast("Couldn't copy"));
+                  },
+                ],
+                ...(cur.pdf
+                  ? ([
+                      [
+                        "Download PDF",
+                        () => window.open(cur.pdf!.url, "_blank", "noopener"),
+                      ],
+                    ] as [string, () => void][])
+                  : []),
+                [
+                  "Delete",
+                  async () => {
+                    if (await delNote(raw)) router.push("/learning");
+                  },
+                  true,
+                ],
+              ]}
+            />
+          </div>
+        }
+        footer={
+          <>
+            {cur.draft
+              ? "Draft: only you can see it"
+              : cur.hidden
+                ? "Only you can see it"
+                : "Visible to interns who can read this folder"}
+            {raw.createdAt &&
+              ` · Created ${new Date(raw.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`}
+            {used.length > 0 &&
+              ` · Used in onboarding: ${used.map((o) => o.stage).join(", ")}`}
+          </>
+        }
+      />
+    );
+  }
+
+  /* ----- library ----- */
+  const ql = q.trim().toLowerCase();
+  const inPath = (n: LNote) =>
+    !path || (n.folder ? folderPath(n.folder) : "general") === path.key;
+  const matches = ql
+    ? notes
+        .filter(
+          (n) =>
+            inPath(n) &&
+            `${n.title} ${n.summary ?? ""} ${n.tags} ${n.category} ${n.content} ${n.folder}`
+              .toLowerCase()
+              .includes(ql),
+        )
+        .sort(byUpdated)
+    : [];
+  const libFolders: LibFolder[] = path
+    ? [
+        ...folders
+          .filter((f) => folderPath(f) === path.key)
+          .map((f) => ({
+            name: f,
+            description: folderDesc(f),
+            notes: inFolder(notes, f),
+          })),
+        ...(path.key === "general" && notes.some((n) => !n.folder)
+          ? [
+              {
+                name: NO_FOLDER,
+                description: "Notes not in any folder yet.",
+                notes: notes.filter((n) => !n.folder).sort(byCreated),
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const buttons = (
+    <div className="flex flex-wrap gap-2">
+      <Btn variant="outline" onClick={newFolder}>
+        + New folder
+      </Btn>
+      <Btn onClick={() => noteForm()}>+ New note</Btn>
+    </div>
+  );
+  const results = ql && (
+    <Box
+      a={A}
+      title={`Search: “${q.trim()}”`}
+      sub={`${matches.length} ${matches.length === 1 ? "note" : "notes"} found`}
+      right={
+        <TextBtn a={A} onClick={() => setQ("")}>
+          Clear
+        </TextBtn>
+      }
+    >
+      <NoteTable
+        a={A}
+        notes={matches}
+        onOpen={open}
+        menu={menu}
+        empty="No note matches. Try another word."
+      />
+    </Box>
+  );
+
+  if (!path)
+    return (
+      <div className="space-y-5">
+        <LibHead
+          a={A}
+          icon={LIB_BOOK}
+          title="Learning Library"
+          sub="Technical notes, guides and resources for your interns, grouped by pathway."
+          right={buttons}
+        />
+        <div className="flex justify-end">
+          <LibSearch
+            value={q}
+            onChange={setQ}
+            ph="Search all notes, topics, tags…"
+          />
+        </div>
+        {results || (
+          <PathwayCards
+            a={A}
+            count={(k) => {
+              const fs = folders.filter((f) => folderPath(f) === k);
+              return {
+                folders: fs.length,
+                notes: notes.filter(
+                  (n) => (n.folder ? folderPath(n.folder) : "general") === k,
+                ).length,
+              };
+            }}
+            onOpen={goPath}
+          />
+        )}
+      </div>
     );
 
   return (
     <div className="space-y-4">
-      <PageHead
-        title="Learning"
-        sub={`${db.learnings.length} ${db.learnings.length === 1 ? "note" : "notes"} in ${stages.length} ${stages.length === 1 ? "folder" : "folders"}`}
-      >
-        <div className="flex gap-2">
-          <Btn variant="outline" onClick={newFolder}>
-            + New folder
-          </Btn>
-          <Btn onClick={() => openNote()}>+ New note</Btn>
-        </div>
-      </PageHead>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]">
-        <div className={`min-w-0 space-y-3 ${cur ? "hidden lg:block" : ""}`}>
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search notes, tags, code…"
-            className="w-full min-h-[42px] rounded-xl border border-[#ece6f0] bg-white px-3 py-2 text-sm"
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {["All", ...LEARNING_CATEGORIES].map((c) => (
-              <button
-                key={c}
-                onClick={() => setCat(c)}
-                className={`rounded-full px-2.5 py-1 text-xs ${cat === c ? "bg-[#1e1b3a] text-white" : "bg-white text-slate-600 ring-1 ring-[#ece6f0] hover:bg-pink-50"}`}
-              >
-                {c}
-              </button>
-            ))}
-          </div>
-          {groups.length ? (
-            groups.map(({ st, notes, total }) => {
-              const open = filtering || !folded.includes(st);
-              return (
-                <div
-                  key={st || NO_STAGE}
-                  className="rounded-xl border border-pink-100 bg-white shadow-sm"
-                >
-                  <div className="flex items-center gap-0.5 px-1.5 py-1">
-                    <button
-                      onClick={() => toggleFold(st)}
-                      aria-expanded={open}
-                      className="flex min-h-[40px] min-w-0 flex-1 items-center gap-2 rounded-lg px-1 text-left hover:bg-pink-50/60"
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        className={`h-4 w-4 flex-none text-slate-400 transition-transform ${open ? "rotate-90" : ""}`}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      >
-                        <path d="m9 6 6 6-6 6" />
-                      </svg>
-                      <svg
-                        viewBox="0 0 24 24"
-                        className={`h-5 w-5 flex-none ${st ? "text-pink-500" : "text-slate-400"}`}
-                        fill="currentColor"
-                        fillOpacity={0.15}
-                        stroke="currentColor"
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      >
-                        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                      </svg>
-                      <span
-                        className={`truncate text-sm font-semibold ${st ? "text-slate-800" : "text-slate-500"}`}
-                      >
-                        {st || NO_STAGE}
-                      </span>
-                      <span
-                        className="ml-auto flex-none rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500"
-                        title={
-                          filtering
-                            ? `${notes.length} of ${total.length} notes match`
-                            : `${total.length} ${total.length === 1 ? "note" : "notes"}`
-                        }
-                      >
-                        {filtering
-                          ? `${notes.length}/${total.length}`
-                          : total.length}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => openNote(undefined, st)}
-                      title={`New note in ${st || NO_STAGE}`}
-                      aria-label={`New note in ${st || NO_STAGE}`}
-                      className="flex h-8 w-7 flex-none items-center justify-center rounded-lg text-lg text-pink-600 hover:bg-pink-50"
-                    >
-                      +
-                    </button>
-                    {st && (
-                      <button
-                        onClick={() => editFolder(st)}
-                        title="Rename or delete folder"
-                        aria-label={`Edit folder ${st}`}
-                        className="flex h-8 w-7 flex-none items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          className="h-4 w-4"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={1.8}
-                          aria-hidden="true"
-                        >
-                          <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
-                  {open && notes.length === 0 && (
-                    <p className="border-t border-pink-50 px-4 py-3 text-xs text-slate-400">
-                      Empty folder.{" "}
-                      <button
-                        onClick={() => openNote(undefined, st)}
-                        className="font-medium text-pink-600 hover:underline"
-                      >
-                        + Add a note
-                      </button>
-                    </p>
-                  )}
-                  {open && notes.length > 0 && (
-                    <ul className="divide-y divide-slate-100 border-t border-pink-50 px-2 pb-1">
-                      {notes.map((l) => (
-                        <li key={l.id}>
-                          <button
-                            onClick={() => setSel(l.id)}
-                            className={`flex w-full items-center gap-3 rounded-lg px-1 py-3 text-left ${l.id === sel ? "bg-pink-50/60" : ""}`}
-                          >
-                            {l.images[0] ? (
-                              <img
-                                src={imgUrl(l.images[0], "thumb")}
-                                alt=""
-                                className="h-12 w-12 flex-none rounded-md border border-slate-200 object-cover object-top"
-                              />
-                            ) : (
-                              <span className="flex h-12 w-12 flex-none items-center justify-center rounded-md bg-pink-50 text-xs font-semibold text-pink-400">
-                                {l.category.slice(0, 2).toUpperCase()}
-                              </span>
-                            )}
-                            <span className="min-w-0">
-                              <span className="block truncate text-sm font-medium">
-                                {l.title}
-                              </span>
-                              <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                                <span>{l.category}</span>
-                                {l.images.length > 0 && (
-                                  <span>
-                                    · {l.images.length} image
-                                    {l.images.length > 1 ? "s" : ""}
-                                  </span>
-                                )}
-                              </span>
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })
-          ) : (
-            <Card>
-              <Empty>
-                {db.learnings.length ? "No matching notes." : "No notes yet."}
-              </Empty>
-            </Card>
-          )}
-        </div>
-
-        {cur ? (
-          <Card className="p-5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <button
-                  onClick={() => setSel(null)}
-                  className="mb-2 text-sm text-slate-500 hover:text-slate-900 lg:hidden"
-                >
-                  ← List
-                </button>
-                {stageOf(cur) && (
-                  <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-pink-600">
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="h-3.5 w-3.5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={1.8}
-                      aria-hidden="true"
-                    >
-                      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                    </svg>
-                    {stageOf(cur)}
-                  </p>
-                )}
-                <h2 className="text-xl font-bold">{cur.title}</h2>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                  <span>{cur.category}</span>
-                  <span>· {fmt(cur.date)}</span>
-                  {cur.tags
-                    .split(",")
-                    .map((t) => t.trim())
-                    .filter(Boolean)
-                    .map((t) => (
-                      <span
-                        key={t}
-                        className="rounded bg-slate-100 px-1.5 py-0.5"
-                      >
-                        #{t}
-                      </span>
-                    ))}
-                </div>
-              </div>
-              <Btn variant="outline" onClick={() => openNote(cur)}>
-                Edit
-              </Btn>
-            </div>
-            {usedIn.length > 0 && (
-              <p className="mt-3 rounded-lg bg-teal-50 px-3 py-2 text-xs text-teal-800">
-                Used in intern onboarding:{" "}
-                {usedIn.map((o) => o.stage).join(", ")}
-              </p>
-            )}
-            {cur.images.length > 0 && (
-              // A4 pages shown whole (never cropped), two side by side: 4 pages = 2 × 2. Click one to read it big.
-              <div
-                className={`mt-5 grid gap-4 ${cur.images.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "mx-auto max-w-[560px]"}`}
-              >
-                {cur.images.map((im, i) => (
-                  <figure key={i} className="min-w-0">
-                    <button
-                      onClick={() => setLb({ imgs: cur.images, i })}
-                      className="group relative block w-full overflow-hidden rounded-md border border-slate-200 bg-white shadow-[0_2px_10px_rgba(30,27,58,0.08)]"
-                      aria-label={`Open page ${i + 1} full screen`}
-                    >
-                      <img
-                        src={imgUrl(im)}
-                        alt={cur.images.length > 1 ? `Page ${i + 1}` : "Poster"}
-                        loading={i ? "lazy" : "eager"}
-                        className="block h-auto w-full"
-                        style={
-                          im.width && im.height
-                            ? { aspectRatio: `${im.width} / ${im.height}` }
-                            : undefined
-                        }
-                      />
-                      <span className="absolute right-2 top-2 rounded-md bg-slate-900/75 px-2 py-1 text-xs text-white opacity-0 transition group-hover:opacity-100">
-                        Click to read
-                      </span>
-                    </button>
-                    {cur.images.length > 1 && (
-                      <figcaption className="mt-1.5 text-center text-xs text-slate-400">
-                        Page {i + 1} of {cur.images.length}
-                      </figcaption>
-                    )}
-                  </figure>
-                ))}
-              </div>
-            )}
-            <div
-              className="md mt-4 text-[15px] leading-relaxed text-slate-700"
-              dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.content) }}
-            />
-            {cur.links && (
-              <div className="mt-4 border-t border-slate-100 pt-3">
-                <p className="mb-1 text-xs font-semibold text-slate-500">
-                  References
-                </p>
-                {cur.links
-                  .split("\n")
-                  .map((u) => u.trim())
-                  .filter(safeUrl)
-                  .map((u) => (
-                    <a
-                      key={u}
-                      href={u}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block truncate text-sm text-blue-600 hover:underline"
-                    >
-                      {u} ↗
-                    </a>
-                  ))}
-              </div>
-            )}
-          </Card>
-        ) : (
-          <div className="hidden lg:block">
-            <Card>
-              <Empty>Pick a note on the left, or add a new one.</Empty>
-            </Card>
-          </div>
-        )}
+      <nav className="flex items-center gap-2 text-sm text-slate-600">
+        <button
+          type="button"
+          onClick={() => goPath()}
+          aria-label="Back to Learning Library"
+          className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#ece6f0] bg-white hover:bg-slate-50"
+        >
+          ←
+        </button>
+        <button
+          type="button"
+          onClick={() => goPath()}
+          className="hover:underline"
+        >
+          Learning Library
+        </button>
+        <span aria-hidden="true">›</span>
+        <b className="text-[#1b1838]">{path.name}</b>
+      </nav>
+      <LibHead
+        a={A}
+        icon={path.icon}
+        title={path.name}
+        sub={`Notes, guides and references for ${path.name.toLowerCase()}.`}
+        right={buttons}
+      />
+      <div className="flex justify-end">
+        <LibSearch value={q} onChange={setQ} ph={`Search in ${path.name}…`} />
       </div>
-      {lb && (
-        <Lightbox imgs={lb.imgs} start={lb.i} onClose={() => setLb(null)} />
-      )}
-    </div>
-  );
-}
-
-function Lightbox({
-  imgs,
-  start,
-  onClose,
-}: {
-  imgs: LearningImage[];
-  start: number;
-  onClose: () => void;
-}) {
-  const [i, setI] = useState(start);
-  const [full, setFull] = useState(false);
-  const step = useCallback(
-    (d: number) => setI((x) => (x + d + imgs.length) % imgs.length),
-    [imgs.length],
-  );
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      if (e.key === "ArrowRight") step(1);
-      if (e.key === "ArrowLeft") step(-1);
-    };
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onClose, step]);
-  const b = "min-h-[40px] rounded-lg px-3 hover:bg-white/10";
-  return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-slate-950/95">
-      <div className="flex items-center justify-between gap-2 px-4 py-2 text-sm text-white">
-        <span className="text-slate-300">
-          {imgs.length > 1 ? `${i + 1} / ${imgs.length}` : ""}
-        </span>
-        <div className="flex gap-1">
-          <button className={b} onClick={() => setFull((f) => !f)}>
-            {full ? "Fit to screen" : "Actual size"}
-          </button>
-          {imgs.length > 1 && (
-            <>
-              <button
-                className={b}
-                aria-label="Previous"
-                onClick={() => step(-1)}
-              >
-                ‹
-              </button>
-              <button className={b} aria-label="Next" onClick={() => step(1)}>
-                ›
-              </button>
-            </>
-          )}
-          <button className={b} onClick={onClose}>
-            ✕ Close
-          </button>
-        </div>
-      </div>
-      <div className="flex-1 overflow-auto p-2 sm:p-4">
-        <img
-          src={imgUrl(imgs[i])}
-          alt="Poster"
-          className={`mx-auto rounded ${full ? "max-w-none" : "w-full max-w-5xl"}`}
+      {results || (
+        <PathwayFolders
+          key={path.key}
+          a={A}
+          folders={libFolders}
+          onOpen={open}
+          menu={menu}
+          folderMenu={(f) =>
+            f.name === NO_FOLDER ? null : (
+              <RowMenu
+                label={`Folder ${f.name} actions`}
+                items={[
+                  [
+                    "New note here",
+                    () => noteForm(undefined, { folder: f.name }),
+                  ],
+                  ["Edit folder", () => editFolder(f.name)],
+                ]}
+              />
+            )
+          }
+          empty="No folders in this pathway yet. Click + New folder to add one."
         />
-      </div>
+      )}
     </div>
   );
 }
@@ -582,29 +565,41 @@ function Lightbox({
 function StageForm({
   from,
   stages,
+  pathway = "general",
+  description = "",
   onSave,
   onCancel,
   onDelete,
 }: {
   from?: string;
   stages: string[];
-  onSave: (name: string) => Promise<void>;
+  pathway?: string;
+  description?: string;
+  onSave: (
+    name: string,
+    meta: { pathway: string; description: string },
+  ) => Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
 }) {
   const [v, setV] = useState(from ?? "");
+  const [pw, setPw] = useState(pathway);
+  const [desc, setDesc] = useState(description);
   const [busy, setBusy] = useState(false);
   const to = v.trim();
   const clash = stages.find(
     (x) => x.toLowerCase() === to.toLowerCase() && x !== from,
   );
-  const blocked = !to || (!from && !!clash) || to === from;
+  const blocked =
+    !to ||
+    (!from && !!clash) ||
+    (to === from && pw === pathway && desc.trim() === description);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || blocked) return;
     setBusy(true);
     try {
-      await onSave(to);
+      await onSave(to, { pathway: pw, description: desc.trim() });
     } finally {
       setBusy(false);
     }
@@ -619,6 +614,32 @@ function StageForm({
           value={v}
           onChange={(e) => setV(e.target.value)}
           placeholder="e.g. S1 - Foundation"
+        />
+      </Field>
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-medium text-slate-700">
+          Pathway
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          {PATHWAYS.map((x) => (
+            <button
+              key={x.key}
+              type="button"
+              aria-pressed={pw === x.key}
+              onClick={() => setPw(x.key)}
+              className={`min-h-[38px] rounded-full px-3.5 text-sm font-semibold ${pw === x.key ? "bg-pink-600 text-white" : "border border-slate-200 text-slate-700 hover:bg-slate-50"}`}
+            >
+              {x.name}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <Field label="Short description">
+        <input
+          className={inputCls}
+          value={desc}
+          onChange={(e) => setDesc(e.target.value)}
+          placeholder="e.g. Basic web fundamentals to get started."
         />
       </Field>
       {clash && (
@@ -645,274 +666,6 @@ function StageForm({
         onCancel={onCancel}
         onDelete={onDelete}
         saveLabel={from ? "Save" : "Create folder"}
-      />
-    </form>
-  );
-}
-
-function LearningForm({
-  n,
-  stage = "",
-  stages,
-  demo,
-  onSave,
-  onCancel,
-  onDelete,
-}: {
-  n?: Learning;
-  stage?: string;
-  stages: string[];
-  demo: boolean;
-  onSave: (d: Omit<Learning, "id">, removed: LearningImage[]) => Promise<void>;
-  onCancel: () => void;
-  onDelete?: () => void;
-}) {
-  const [f, setF] = useState({
-    title: n?.title ?? "",
-    stage: n ? stageOf(n) : stage,
-    category: n?.category ?? "Database",
-    status: n?.status ?? "To learn",
-    date: n?.date ?? today(),
-    tags: n?.tags ?? "",
-    content: n?.content ?? "",
-    links: n?.links ?? "",
-  });
-  const [images, setImages] = useState<LearningImage[]>(n?.images ?? []);
-  const [uploaded, setUploaded] = useState<LearningImage[]>([]);
-  const [uploading, setUploading] = useState(0);
-  const [err, setErr] = useState("");
-  const [over, setOver] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
-
-  const addFiles = useCallback(
-    async (files: FileList | File[]) => {
-      const list = [...files].filter((x) => x.type.startsWith("image/"));
-      if (!list.length) return;
-      setErr("");
-      setUploading((u) => u + list.length);
-      for (const file of list) {
-        try {
-          const im = await uploadImage(file, demo);
-          setImages((xs) => [...xs, im]);
-          setUploaded((xs) => [...xs, im]);
-        } catch (e) {
-          setErr(e instanceof Error ? e.message : "Upload failed");
-        } finally {
-          setUploading((u) => u - 1);
-        }
-      }
-    },
-    [demo],
-  );
-
-  useEffect(() => {
-    const onPaste = (e: ClipboardEvent) => {
-      const files = [...(e.clipboardData?.items ?? [])]
-        .filter((i) => i.kind === "file")
-        .map((i) => i.getAsFile())
-        .filter(Boolean) as File[];
-      if (files.length) {
-        e.preventDefault();
-        addFiles(files);
-      }
-    };
-    document.addEventListener("paste", onPaste);
-    return () => document.removeEventListener("paste", onPaste);
-  }, [addFiles]);
-
-  const cancel = async () => {
-    // images uploaded during this edit but not saved are cleaned up
-    await Promise.all(uploaded.map((im) => deleteImage(im, demo)));
-    onCancel();
-  };
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (uploading || busy) return;
-    setBusy(true);
-    const removed = (n?.images ?? []).filter(
-      (im) => !images.some((x) => x.url === im.url),
-    );
-    try {
-      const st = f.stage.trim();
-      await onSave(
-        {
-          ...f,
-          title: f.title.trim(),
-          stage: stages.find((x) => x.toLowerCase() === st.toLowerCase()) ?? st,
-          status: f.status as Learning["status"],
-          images,
-        },
-        removed,
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="space-y-3">
-      <Field label="Title">
-        <input
-          autoFocus
-          required
-          className={inputCls}
-          value={f.title}
-          onChange={(e) => set("title", e.target.value)}
-        />
-      </Field>
-      <Field
-        label={
-          <>
-            Folder{" "}
-            <span className="font-normal text-slate-400">
-              (create folders with “+ New folder”)
-            </span>
-          </>
-        }
-      >
-        <select
-          className={inputCls}
-          value={
-            stages.find((x) => x.toLowerCase() === f.stage.toLowerCase()) ??
-            f.stage
-          }
-          onChange={(e) => set("stage", e.target.value)}
-        >
-          <option value="">{NO_STAGE}</option>
-          {stages.map((x) => (
-            <option key={x} value={x}>
-              {x}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Category">
-          <select
-            className={inputCls}
-            value={f.category}
-            onChange={(e) => set("category", e.target.value)}
-          >
-            {LEARNING_CATEGORIES.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Date">
-          <input
-            type="date"
-            required
-            className={inputCls}
-            value={f.date}
-            onChange={(e) => set("date", e.target.value)}
-          />
-        </Field>
-      </div>
-      <div>
-        <span className="mb-1 block text-xs font-medium text-slate-600">
-          Images / posters
-        </span>
-        <label
-          onDragOver={(e) => {
-            e.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setOver(false);
-            addFiles(e.dataTransfer.files);
-          }}
-          className={`flex min-h-[88px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed px-4 py-4 text-center text-sm text-slate-500 hover:border-pink-400 ${over ? "border-pink-500 bg-pink-50" : "border-pink-200"}`}
-        >
-          <span>
-            <b className="text-slate-800">Choose images</b>, drag here, or paste
-            (Ctrl+V)
-          </span>
-          <span className="text-xs text-slate-400">
-            PNG / JPG · multiple allowed · compressed automatically
-            {demo
-              ? " · demo: kept in this browser"
-              : " · uploaded to Cloudinary"}
-          </span>
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            className="sr-only"
-            onChange={(e) => {
-              if (e.target.files) addFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        </label>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {images.map((im, i) => (
-            <div
-              key={im.url}
-              className="relative h-24 w-24 overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
-            >
-              <img
-                src={imgUrl(im, "thumb")}
-                alt=""
-                className="h-full w-full object-cover object-top"
-              />
-              <button
-                type="button"
-                aria-label="Remove image"
-                onClick={() => setImages((xs) => xs.filter((_, j) => j !== i))}
-                className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/80 text-xs text-white"
-              >
-                ✕
-              </button>
-            </div>
-          ))}
-          {uploading > 0 && (
-            <span className="self-center text-xs text-slate-500">
-              Uploading {uploading} image{uploading > 1 ? "s" : ""}…
-            </span>
-          )}
-        </div>
-        {err && <p className="mt-1 text-sm text-red-600">{err}</p>}
-      </div>
-      <Field label="Tags (comma separated)">
-        <input
-          className={inputCls}
-          placeholder="mysql, index"
-          value={f.tags}
-          onChange={(e) => set("tags", e.target.value)}
-        />
-      </Field>
-      <Field
-        label={
-          <>
-            Notes{" "}
-            <span className="font-normal text-slate-400">
-              (supports ### heading, - list, **bold**, `code`, ```code block```)
-            </span>
-          </>
-        }
-      >
-        <textarea
-          rows={8}
-          className={`${inputCls} font-mono`}
-          value={f.content}
-          onChange={(e) => set("content", e.target.value)}
-        />
-      </Field>
-      <Field label="Reference links (one per line)">
-        <textarea
-          rows={2}
-          className={inputCls}
-          value={f.links}
-          onChange={(e) => set("links", e.target.value)}
-        />
-      </Field>
-      <FormActions
-        busy={busy || uploading > 0}
-        onCancel={cancel}
-        onDelete={onDelete}
       />
     </form>
   );

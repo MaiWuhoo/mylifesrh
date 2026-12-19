@@ -46,3 +46,20 @@ textarea {
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .fade { animation: none; }
 }
+
+/* Intern portal: the mentor's screens shown in teal instead of pink. */
+.theme-teal {
+  --color-pink-50: #f0fdfa;
+  --color-pink-100: #ccfbf1;
+  --color-pink-200: #99f6e4;
+  --color-pink-300: #5eead4;
+  --color-pink-400: #2dd4bf;
+  --color-pink-500: #14b8a6;
+  --color-pink-600: #0d9488;
+  --color-pink-700: #0f766e;
+  --color-pink-800: #115e59;
+  --color-pink-900: #134e4a;
+}
+.theme-teal .bg-\[\#fdf2f8\] {
+  background-color: #f0fdfa;
+}

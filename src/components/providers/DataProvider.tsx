@@ -6,7 +6,7 @@ import { buildDemoData } from "@/lib/seed";
 import { COLLECTIONS, type CollectionName, type Collections, type Db } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
 
-interface DataState {
+export interface DataState {
   db: Db;
   ready: boolean;
   error: string | null;
@@ -19,7 +19,9 @@ interface DataState {
 }
 
 const emptyDb = () => Object.fromEntries(COLLECTIONS.map((c) => [c, []])) as unknown as Db;
-const Ctx = createContext<DataState | null>(null);
+/** Exported so the intern portal can show mentor screens over its own read-only copy. */
+export const DataCtx = createContext<DataState | null>(null);
+const Ctx = DataCtx;
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const { user, mode } = useAuth();

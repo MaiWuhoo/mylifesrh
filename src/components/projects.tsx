@@ -65,6 +65,7 @@ export function ProjectCard({ project: p }: { project: Project }) {
 type ProjectFields = Pick<
   Project,
   | "name"
+  | "fullName"
   | "role"
   | "phase"
   | "versionLive"
@@ -108,6 +109,7 @@ function ProjectForm({
 }) {
   const [f, setF] = useState<ProjectFields>({
     name: p?.name ?? "",
+    fullName: p?.fullName ?? "",
     role: p?.role ?? "PIC",
     phase: p?.phase ?? "Planning",
     versionLive: p?.versionLive ?? "",
@@ -141,6 +143,14 @@ function ProjectForm({
           autoFocus
           value={f.name}
           onChange={(e) => set("name", e.target.value)}
+        />
+      </Field>
+      <Field label="Full name (optional)">
+        <input
+          className={inputCls}
+          placeholder="e.g. Operations Control System"
+          value={f.fullName ?? ""}
+          onChange={(e) => set("fullName", e.target.value)}
         />
       </Field>
       <div className="grid grid-cols-2 gap-3">

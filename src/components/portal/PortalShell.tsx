@@ -223,10 +223,31 @@ function SideNav() {
         ))}
       </nav>
       <div className="relative border-t border-[#34305a] p-2">
-        {view && !preview && (
-          <p className="mb-1 truncate px-3 text-xs text-[#b8b3d6]">
-            Signed in as {view.short}
-          </p>
+        {view && (
+          <Link
+            href={href("/portal/profile")}
+            title="My Profile"
+            className={`mb-1 flex min-h-[48px] items-center gap-2.5 rounded-xl px-2 ${active("/portal/profile") ? "bg-teal-600 text-white" : "text-[#e7e5f4] hover:bg-white/10"}`}
+          >
+            <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-teal-100 text-sm font-bold text-teal-700">
+              {view.name
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((w) => w.charAt(0).toUpperCase())
+                .join("")}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">
+                {view.short}
+              </span>
+              <span
+                className={`block truncate text-[11px] ${active("/portal/profile") ? "text-white/80" : "text-[#b8b3d6]"}`}
+              >
+                {view.role ? `${view.role} Intern` : "My Profile"}
+              </span>
+            </span>
+          </Link>
         )}
         {mode === "demo" && !preview && (
           <p className="mb-1 rounded-lg bg-amber-100 px-3 py-2 text-[11px] leading-snug text-amber-900">

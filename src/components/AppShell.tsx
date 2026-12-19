@@ -17,6 +17,7 @@ import {
 } from "./portal/PortalProvider";
 import { PortalFrame } from "./portal/PortalShell";
 import { usePortalSync } from "./portal/usePortalSync";
+import { useAutoReport } from "./useAutoReport";
 
 const NAV: [string, [IconName, string, string][]][] = [
   [
@@ -25,6 +26,7 @@ const NAV: [string, [IconName, string, string][]][] = [
       ["home", "/", "Home"],
       ["tasks", "/tasks", "Tasks"],
       ["projects", "/projects", "Projects"],
+      ["reports", "/reports", "Reports"],
       ["clients", "/clients", "Client Data"],
       ["calendar", "/calendar", "Calendar"],
     ],
@@ -234,6 +236,7 @@ function TransferBanner() {
 
 function Frame({ children }: { children: ReactNode }) {
   usePortalSync();
+  useAutoReport();
   const [col, setCol] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const pathname = usePathname();
@@ -321,7 +324,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
   const pathname = usePathname();
-  const { signOut, mode } = useAuth();
+  const { signOut, mode, user } = useAuth();
   const { db, demo, resetDemo } = useData();
   const notDone = db.tasks.filter(
     (t) => t.status !== "Complete" && t.status !== "Backlog",
@@ -430,6 +433,12 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
         ))}
       </nav>
       <div className="relative border-t border-[#34305a] p-2">
+        <ProfileLink
+          col={col}
+          name={db.profile[0]?.name || user?.name || "My Profile"}
+          sub={db.profile[0]?.title || "Mentor"}
+          on={pathname.startsWith("/profile")}
+        />
         {demo && !col && (
           <p className="mb-1 rounded-lg bg-amber-100 px-3 py-2 text-[11px] leading-snug text-amber-900">
             Demo mode, sample data in this browser.{" "}
@@ -466,6 +475,48 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Your name at the bottom of the sidebar: opens My Profile. */
+function ProfileLink({
+  col,
+  name,
+  sub,
+  on,
+}: {
+  col: boolean;
+  name: string;
+  sub: string;
+  on: boolean;
+}) {
+  const ini =
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w.charAt(0).toUpperCase())
+      .join("") || "?";
+  return (
+    <Link
+      href="/profile"
+      title="My Profile"
+      className={`mb-1 flex min-h-[48px] items-center gap-2.5 rounded-xl ${col ? "justify-center" : "px-2"} ${on ? "bg-pink-500 text-white" : "text-[#e7e5f4] hover:bg-white/10"}`}
+    >
+      <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-pink-200 text-sm font-bold text-pink-700">
+        {ini}
+      </span>
+      {!col && (
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{name}</span>
+          <span
+            className={`block truncate text-[11px] ${on ? "text-white/80" : "text-[#b8b3d6]"}`}
+          >
+            {sub}
+          </span>
+        </span>
+      )}
+    </Link>
   );
 }
 

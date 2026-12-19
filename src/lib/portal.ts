@@ -7,13 +7,21 @@
  *   users/{mentorUid}/tasks/{id}    tasks; interns read their own and change only a few fields
  */
 import { daysBetween, projectIdsOf, roleOn, shortName, today } from "./format";
+import { normLink, sharedWith } from "./links";
 import {
   currentVersion,
   projectMilestones,
   versionGroups,
   type MilestoneView,
 } from "./milestones";
-import type { Db, Intern, PortalPerms, Task, TaskStatus } from "./types";
+import type {
+  Db,
+  Intern,
+  PortalPerms,
+  Project,
+  Task,
+  TaskStatus,
+} from "./types";
 
 export const DEFAULT_PERMS: PortalPerms = {
   status: true,
@@ -67,6 +75,23 @@ export interface PortalProject {
   }[];
   /** Project timeline, worked out from the tasks (read only for the intern). */
   milestones?: MilestoneView[];
+  /** A read-only copy for the portal's project page: the project (no credentials),
+   * the team's tasks on it (titles and status only) and the people. */
+  full?: {
+    project: Project;
+    tasks: Task[];
+    people: {
+      id: string;
+      name: string;
+      nickname?: string;
+      role: string;
+      status: string;
+      projectId: string | null;
+      moreProjects: { projectId: string; role: string }[];
+      startDate: string;
+      endDate: string;
+    }[];
+  };
 }
 export interface PortalEvent {
   id: string;
@@ -86,6 +111,10 @@ export interface PortalLink {
   url: string;
   notes: string;
   projectId: string | null;
+  platform?: string;
+  pinned?: boolean;
+  /** Shared with this intern only (or a few), not everyone. */
+  selected?: boolean;
 }
 export interface PortalNote {
   id: string;
@@ -99,6 +128,12 @@ export interface PortalNote {
   content: string;
   links: string;
   images: { url: string; width?: number; height?: number }[];
+  kind?: "write" | "a4" | "link";
+  url?: string;
+  summary?: string;
+  pinned?: boolean;
+  pdf?: { url: string; name: string; size: number } | null;
+  updatedAt?: string;
 }
 export interface PortalView {
   v: 1;
@@ -111,6 +146,10 @@ export interface PortalView {
   startDate: string;
   endDate: string;
   mentorName: string;
+  /** Your title, email and phone from your Profile. */
+  mentor?: { title: string; email: string; phone: string };
+  /** The intern's sign-in email. */
+  email?: string;
   note: string;
   noteAt: string | null;
   perms: PortalPerms;
@@ -134,6 +173,8 @@ export interface PortalView {
   events: PortalEvent[];
   links: PortalLink[];
   learningFolders: string[];
+  /** Pathway and description of each shared folder (Learning Library). */
+  folderInfo?: Record<string, { pathway: string; description: string }>;
   /** note id → content hash, for syncing the learning notes */
   noteHashes?: Record<string, string>;
 }
@@ -142,7 +183,7 @@ export interface PortalView {
 export function sharedNotes(db: Db, i: Intern): PortalNote[] {
   const folders = new Set(i.portal?.learningFolders ?? []);
   return db.learnings
-    .filter((n) => n.stage && folders.has(n.stage))
+    .filter((n) => n.stage && folders.has(n.stage) && !n.hidden && !n.draft)
     .map((n) => ({
       id: n.id,
       title: n.title,
@@ -158,10 +199,48 @@ export function sharedNotes(db: Db, i: Intern): PortalNote[] {
         width: m.width,
         height: m.height,
       })),
+      kind: n.kind,
+      url: n.url ?? "",
+      summary: n.summary ?? "",
+      pinned: !!n.pinned,
+      pdf: n.pdf
+        ? { url: n.pdf.url, name: n.pdf.name, size: n.pdf.size }
+        : null,
+      updatedAt: n.updatedAt ?? "",
     }));
 }
 
-export function buildPortal(db: Db, i: Intern, mentorName: string): PortalView {
+function mentorCard(db: Db, signInEmail: string) {
+  const p = db.profile?.[0];
+  return {
+    title: p?.title ?? "",
+    email: p?.email || signInEmail || "",
+    phone: p?.phone ?? "",
+  };
+}
+
+/** Is this onboarding document meant for this intern? Drafts never are. */
+export function docFor(
+  d: { draft?: boolean; roles?: string[] },
+  i: { role?: string },
+) {
+  if (d.draft) return false;
+  const r = (d.roles ?? []).filter((x) => x !== "All");
+  if (!r.length) return true;
+  const mine = (i.role ?? "").toLowerCase();
+  return r.some(
+    (x) =>
+      mine.includes(x.toLowerCase()) ||
+      (x === "Full-stack" && /full/.test(mine)),
+  );
+}
+
+export function buildPortal(
+  db: Db,
+  i: Intern,
+  mentorName: string,
+  mentorEmail = "",
+): PortalView {
   const pa = i.portal;
   const hidden = new Set(pa?.hiddenLinks ?? []);
   const pids = projectIdsOf(i);
@@ -178,7 +257,9 @@ export function buildPortal(db: Db, i: Intern, mentorName: string): PortalView {
     course: i.course ?? "",
     startDate: i.startDate,
     endDate: i.endDate,
-    mentorName,
+    mentorName: db.profile?.[0]?.name?.trim() || mentorName,
+    mentor: mentorCard(db, mentorEmail),
+    email: (pa?.email || i.email || "").trim(),
     note: i.portalNote ?? "",
     noteAt: i.portalNoteAt ?? null,
     perms: { ...DEFAULT_PERMS, ...pa?.perms },
@@ -207,7 +288,7 @@ export function buildPortal(db: Db, i: Intern, mentorName: string): PortalView {
           },
           // credentials are never copied; hidden links are left out
           links: p.links
-            .filter((l) => l.url && !hidden.has(l.id))
+            .filter((l) => l.url && !hidden.has(l.id) && l.forInterns !== false)
             .map((l) => ({
               id: l.id,
               group: l.group,
@@ -218,6 +299,45 @@ export function buildPortal(db: Db, i: Intern, mentorName: string): PortalView {
           milestones:
             currentVersion(versionGroups(projectMilestones(p, db.tasks)))
               ?.items ?? [],
+          full: {
+            project: {
+              ...p,
+              creds: [],
+              links: p.links.filter(
+                (l) => l.url && !hidden.has(l.id) && l.forInterns !== false,
+              ),
+            },
+            // only interns' tasks: your own tasks stay private
+            tasks: db.tasks
+              .filter((t) => t.projectId === p.id && !!t.internId)
+              .map((t) => ({
+                ...t,
+                // a teammate's notes, comments and review stay private
+                notes: t.internId === i.id ? t.notes : "",
+                links: t.internId === i.id ? t.links : [],
+                comments: [],
+                internNotes: "",
+                internLinks: [],
+                quality: null,
+              })),
+            people: db.interns
+              .filter(
+                (x) =>
+                  (x.status === "Active" || x.id === i.id) &&
+                  projectIdsOf(x).includes(p.id),
+              )
+              .map((x) => ({
+                id: x.id,
+                name: x.name,
+                nickname: x.nickname ?? "",
+                role: x.role ?? "",
+                status: x.status,
+                projectId: x.projectId,
+                moreProjects: x.moreProjects ?? [],
+                startDate: x.startDate,
+                endDate: x.endDate,
+              })),
+          },
           modules: p.modules.map((m) => {
             const ids = new Set(m.subs.map((x) => x.id));
             const mt = ts.filter((t) => t.subId && ids.has(t.subId));
@@ -258,7 +378,7 @@ export function buildPortal(db: Db, i: Intern, mentorName: string): PortalView {
       pa && pa.showOnboarding === false
         ? []
         : db.onboarding
-            .filter((d) => d.required)
+            .filter((d) => d.required && docFor(d, i))
             .map((d) => ({
               id: d.id,
               title: d.title,
@@ -288,20 +408,45 @@ export function buildPortal(db: Db, i: Intern, mentorName: string): PortalView {
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)),
     links: db.links
       .filter(
-        (l) => l.forInterns && (!l.projectId || pids.includes(l.projectId)),
+        (l) =>
+          sharedWith(l, i.id) && (!l.projectId || pids.includes(l.projectId)),
       )
-      .map((l) => ({
-        id: l.id,
-        category: l.category,
-        name: l.name,
-        url: l.url,
-        notes: l.notes ?? "",
-        projectId: l.projectId,
-      })),
+      .map((l) => {
+        const n = normLink(l);
+        return {
+          id: l.id,
+          category: n.group,
+          name: l.name,
+          url: l.url,
+          notes: l.notes ?? "",
+          projectId: l.projectId,
+          platform: n.platform,
+          pinned: !!l.pinned,
+          selected: n.visibility === "selected",
+        };
+      }),
     learningFolders: (pa?.learningFolders ?? [])
       .filter((f) => db.learningFolders.some((x) => x.name === f))
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+      // the folder made first comes first, same as on your Learning page
+      .sort((a, b) => folderMade(db, a).localeCompare(folderMade(db, b))),
+    folderInfo: Object.fromEntries(
+      (pa?.learningFolders ?? []).map((f) => {
+        const d = db.learningFolders.find((x) => x.name === f);
+        return [
+          f,
+          {
+            pathway: d?.pathway || "general",
+            description: d?.description ?? "",
+          },
+        ];
+      }),
+    ),
   };
+}
+
+/** When a learning folder was made (for its order). */
+function folderMade(db: Db, name: string) {
+  return db.learningFolders.find((x) => x.name === name)?.createdAt ?? "";
 }
 
 /** What goes into portalAccess/{email}. `endsAt` is the first moment after the last day. */

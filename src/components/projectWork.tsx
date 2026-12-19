@@ -1,0 +1,1494 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { detectPlatform, PLATFORM_STYLE } from "@/lib/links";
+import {
+  fmt,
+  onProject,
+  safeUrl,
+  shortName,
+  stripProto,
+  uid,
+} from "@/lib/format";
+import {
+  PLINK_GROUPS,
+  type Module,
+  type Project,
+  type ProjectLink,
+  type SubModule,
+  type Task,
+} from "@/lib/types";
+import { useData } from "./providers/DataProvider";
+import { useUi } from "./providers/UiProvider";
+import { useRo } from "./providers/ReadOnly";
+import { TaskBoard } from "./taskBoard";
+import { useTaskActions } from "./tasks";
+
+/* ------------------------------ shared ------------------------------ */
+const Svg = ({
+  d,
+  className = "h-5 w-5",
+}: {
+  d: string;
+  className?: string;
+}) => (
+  <svg
+    viewBox="0 0 24 24"
+    className={`flex-none ${className}`}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d={d} />
+  </svg>
+);
+const D = {
+  layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5",
+  check: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6",
+  bolt: "M13 2 4 14h7l-1 8 9-12h-7z",
+  circle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
+  list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
+  eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  alert: "M12 3 2 20h20zM12 10v4M12 17h.01",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-3.5-3.5",
+  cal: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+  ext: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  doc: "M6 3h9l4 4v14H6zM9 12h6M9 16h6M9 8h3",
+  folder:
+    "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+};
+const card = "min-w-0 rounded-2xl border border-[#efe9f3] bg-white";
+const inp =
+  "w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-base focus:border-pink-400 focus:outline-none focus:ring-2 focus:ring-pink-100 sm:text-sm";
+const sel =
+  "min-h-[40px] rounded-xl border border-[#e7e1ee] bg-white px-3 text-sm";
+function Pills<T extends string>({
+  value,
+  onChange,
+  items,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  items: [T, string, number?][];
+}) {
+  return (
+    <div role="group" className="flex flex-wrap gap-2">
+      {items.map(([k, l, n]) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={value === k}
+          onClick={() => onChange(k)}
+          className={`min-h-[38px] rounded-full px-3.5 text-[13px] ${value === k ? "bg-pink-600 font-semibold text-white" : "border border-[#e7e1ee] bg-white hover:bg-pink-50"}`}
+        >
+          {l}
+          {n !== undefined && <span className="ml-1 opacity-70">({n})</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+const Search = ({
+  value,
+  onChange,
+  ph,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  ph: string;
+}) => (
+  <label className="flex min-h-[40px] min-w-[200px] items-center gap-2 rounded-xl border border-[#e7e1ee] bg-white px-3">
+    <Svg d={D.search} className="h-4 w-4 text-slate-400" />
+    <input
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={ph}
+      aria-label={ph}
+      className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+    />
+  </label>
+);
+const Av = ({ name, teal }: { name: string; teal?: boolean }) => (
+  <span
+    title={name}
+    className={`flex h-7 w-7 flex-none items-center justify-center rounded-full text-[11px] font-bold text-white ring-2 ring-white ${teal ? "bg-teal-600" : "bg-[#1e1b3a]"}`}
+  >
+    {name.trim().charAt(0).toUpperCase() || "?"}
+  </span>
+);
+function Actions({
+  onCancel,
+  onDelete,
+  busy,
+  label,
+}: {
+  onCancel: () => void;
+  onDelete?: () => void;
+  busy: boolean;
+  label: string;
+}) {
+  return (
+    <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          className="min-h-[44px] rounded-xl px-2 text-sm font-semibold text-red-600 hover:bg-red-50"
+        >
+          Delete
+        </button>
+      )}
+      <span className="flex-1" />
+      <button
+        type="button"
+        onClick={onCancel}
+        className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold"
+      >
+        Cancel
+      </button>
+      <button
+        type="submit"
+        disabled={busy}
+        className="min-h-[44px] rounded-xl bg-pink-600 px-5 text-sm font-semibold text-white disabled:opacity-60"
+      >
+        {busy ? "Saving…" : label}
+      </button>
+    </div>
+  );
+}
+/** People who can be picked on this project: you and its interns. */
+function usePeople(p: Project) {
+  const { db } = useData();
+  return [
+    { id: "me", name: "You", teal: false },
+    ...db.interns
+      .filter((i) => onProject(i, p.id))
+      .map((i) => ({ id: i.id, name: shortName(i), teal: true })),
+  ];
+}
+
+/* ------------------------------ modules ------------------------------ */
+const MI = {
+  dash: "M4 4h16v16H4zM4 9h16M9 9v11M12 13h5M12 16h3",
+  users:
+    "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3",
+  layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5",
+  pin: "M12 21s-7-6.3-7-12a7 7 0 0 1 14 0c0 5.7-7 12-7 12zM12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  phone:
+    "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2zM15 3a6 6 0 0 1 6 6M15 7a2 2 0 0 1 2 2",
+  doc: "M6 3h9l4 4v14H6zM9 12h6M9 16h6M9 8h3",
+  lock: "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4",
+  card: "M3 6h18v12H3zM3 10h18M7 15h3",
+  bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
+  gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z",
+  code: "M8 7l-5 5 5 5M16 7l5 5-5 5",
+  server: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+  chev: "M6 9l6 6 6-6",
+};
+function modIcon(name: string) {
+  const n = name.toLowerCase();
+  if (/dash|overview|summary|home/.test(n)) return MI.dash;
+  if (/user|manage|role|access|member|staff/.test(n)) return MI.users;
+  if (/zone|location|map|area|site/.test(n)) return MI.pin;
+  if (/call|phone|contact/.test(n)) return MI.phone;
+  if (/report|log|document|export/.test(n)) return MI.doc;
+  if (/auth|login|security|password/.test(n)) return MI.lock;
+  if (/pay|claim|billing|invoice|salary/.test(n)) return MI.card;
+  if (/notif|alert|announce/.test(n)) return MI.bell;
+  if (/setting|config|setup/.test(n)) return MI.gear;
+  return MI.layers;
+}
+const DOC_BTN = [
+  ["epic", "EPIC", MI.doc, "text-violet-700", "bg-violet-50"],
+  ["frontend", "FE", MI.code, "text-blue-600", "bg-blue-50"],
+  ["backend", "BE", MI.server, "text-violet-700", "bg-violet-50"],
+] as const;
+
+/** One documentation button: opens the link, or shows it is missing. */
+function DocLink({
+  url,
+  label,
+  d,
+  tone,
+  bg,
+  big,
+}: {
+  url?: string;
+  label: string;
+  d: string;
+  tone: string;
+  bg: string;
+  big?: boolean;
+}) {
+  const ok = !!url && !!safeUrl(url);
+  const cls = big
+    ? `flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-[13px] font-bold ${ok ? "border-[#e8e2ef] bg-white text-[#1e1b3a] hover:border-pink-300 hover:shadow-sm" : "border-dashed border-[#e3deea] bg-white text-slate-400"}`
+    : `inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-bold ${ok ? `${bg} ${tone} hover:brightness-95` : "bg-slate-50 text-slate-400"}`;
+  const inner = (
+    <>
+      <span className={ok ? tone : ""}>
+        <Svg d={d} className={big ? "h-[18px] w-[18px]" : "h-4 w-4"} />
+      </span>
+      {big ? (
+        <span>
+          <span className={ok ? tone : ""}>{label}</span> Documentation
+        </span>
+      ) : (
+        label
+      )}
+      {ok && <Svg d={D.ext} className="h-4 w-4 opacity-80" />}
+    </>
+  );
+  return ok ? (
+    <a
+      href={safeUrl(url)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={cls}
+      aria-label={`${label} documentation (opens in a new tab)`}
+    >
+      {inner}
+    </a>
+  ) : (
+    <span
+      className={cls}
+      title="No link yet"
+      aria-label={`${label}: no link yet`}
+    >
+      {inner}
+    </span>
+  );
+}
+
+export function ModulesTab({
+  p,
+  save,
+}: {
+  p: Project;
+  save: (d: Partial<Project>) => Promise<void>;
+}) {
+  const ro = useRo();
+  const { openModal, closeModal, toast, confirm } = useUi();
+  const { openTask } = useTaskActions();
+  const people = usePeople(p);
+  const [open, setOpen] = useState<string[]>(
+    p.modules[0] ? [p.modules[0].id] : [],
+  );
+  const subs = p.modules.reduce((n, m) => n + m.subs.length, 0);
+  const toggle = (id: string) =>
+    setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+
+  const openM = (m?: Module) =>
+    openModal(
+      <ModuleForm
+        m={m}
+        p={p}
+        people={people}
+        onCancel={closeModal}
+        onDelete={m ? () => delM(m) : undefined}
+        onSave={async (d) => {
+          await save({
+            modules: m
+              ? p.modules.map((x) => (x.id === m.id ? { ...x, ...d } : x))
+              : [...p.modules, { id: uid(), ...d }],
+          });
+          closeModal();
+          toast(m ? "Saved" : "Module added");
+        }}
+      />,
+      { title: m ? "Edit Module" : "Add Module", wide: true },
+    );
+  const delM = async (m: Module) => {
+    if (
+      !(await confirm(
+        <>
+          Delete module <b>{m.name}</b> and its sub-modules? Linked tasks are
+          kept.
+        </>,
+      ))
+    )
+      return;
+    await save({ modules: p.modules.filter((x) => x.id !== m.id) });
+    closeModal();
+    toast("Module deleted");
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-2xl font-bold text-[#1e1b3a]">Project Modules</h2>
+          <p className="text-[15px] text-[#4b4769]">
+            {p.modules.length} {p.modules.length === 1 ? "module" : "modules"} •{" "}
+            {subs} {subs === 1 ? "sub-module" : "sub-modules"}
+          </p>
+        </div>
+        {!ro.on && (
+          <button
+            type="button"
+            onClick={() => openM()}
+            className="flex min-h-[46px] items-center gap-2 rounded-xl bg-pink-600 px-5 text-[15px] font-semibold text-white hover:bg-pink-700"
+          >
+            <span aria-hidden="true" className="text-lg leading-none">
+              +
+            </span>
+            Add Module
+          </button>
+        )}
+      </div>
+
+      {p.modules.map((m) => {
+        const on = open.includes(m.id);
+        const mod = m as Module & { frontend?: string; backend?: string };
+        return (
+          <section key={m.id} className={`${card} p-4 sm:px-5`}>
+            <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
+              <button
+                type="button"
+                onClick={() => toggle(m.id)}
+                aria-expanded={on}
+                className="flex min-w-0 flex-1 items-center gap-4 text-left"
+              >
+                <span className="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-pink-50 text-pink-600">
+                  <Svg d={modIcon(m.name)} className="h-7 w-7" />
+                </span>
+                <span className="min-w-0">
+                  <span className="flex flex-wrap items-center gap-3">
+                    <b className="text-xl text-[#1e1b3a]">{m.name}</b>
+                    <span className="rounded-lg bg-pink-50 px-2.5 py-0.5 text-[13px] font-semibold text-[#1e1b3a]">
+                      {m.subs.length}{" "}
+                      {m.subs.length === 1 ? "sub-module" : "sub-modules"}
+                    </span>
+                  </span>
+                  {m.description && (
+                    <span className="mt-0.5 block text-[15px] text-[#4b4769]">
+                      {m.description}
+                    </span>
+                  )}
+                </span>
+              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {DOC_BTN.map(([k, l, d, tone, bg]) => (
+                  <DocLink
+                    key={k}
+                    big
+                    url={mod[k]}
+                    label={l}
+                    d={d}
+                    tone={tone}
+                    bg={bg}
+                  />
+                ))}
+                {!ro.on && (
+                  <details className="relative">
+                    <summary
+                      aria-label={`${m.name} actions`}
+                      className="flex h-[42px] w-[48px] cursor-pointer list-none items-center justify-center rounded-xl border border-[#e8e2ef] bg-white text-lg font-bold text-[#1e1b3a] hover:bg-slate-50 [&::-webkit-details-marker]:hidden"
+                    >
+                      •••
+                    </summary>
+                    <div className="absolute right-0 z-20 mt-1 w-48 rounded-xl border border-[#eee8f2] bg-white p-1 shadow-lg">
+                      {(
+                        [
+                          ["Edit module", () => openM(m)],
+                          [
+                            "Add task to this module",
+                            () =>
+                              openTask(undefined, {
+                                projectId: p.id,
+                                subId: m.subs[0]?.id ?? null,
+                              }),
+                          ],
+                          ["Delete", () => delM(m), true],
+                        ] as [string, () => void, boolean?][]
+                      ).map(([t, fn, danger]) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={(e) => {
+                            e.currentTarget
+                              .closest("details")
+                              ?.removeAttribute("open");
+                            fn();
+                          }}
+                          className={`block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 ${danger ? "text-rose-600" : ""}`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                <button
+                  type="button"
+                  onClick={() => toggle(m.id)}
+                  aria-label={
+                    on
+                      ? `Hide ${m.name} sub-modules`
+                      : `Show ${m.name} sub-modules`
+                  }
+                  aria-expanded={on}
+                  className="flex h-[42px] w-[42px] items-center justify-center rounded-xl text-[#1e1b3a] hover:bg-slate-50"
+                >
+                  <Svg
+                    d={MI.chev}
+                    className={`h-6 w-6 transition ${on ? "rotate-180" : ""}`}
+                  />
+                </button>
+              </div>
+            </div>
+            {on && (
+              <div className="mt-4 overflow-x-auto">
+                {m.subs.length ? (
+                  <table className="w-full min-w-[860px] text-sm">
+                    <thead>
+                      <tr className="bg-[#fdf2f8] text-left text-[13px] font-bold text-[#1e1b3a]">
+                        <th className="w-16 rounded-l-xl px-4 py-3">#</th>
+                        <th className="px-3 py-3">Sub-module</th>
+                        <th className="px-3 py-3">Description</th>
+                        <th className="rounded-r-xl px-3 py-3">
+                          Documentation Links
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#f3eff6]">
+                      {m.subs.map((s, i) => (
+                        <tr key={s.id}>
+                          <td className="px-4 py-2.5">
+                            <span className="inline-flex h-8 min-w-[38px] items-center justify-center rounded-lg bg-pink-50 px-2 text-[13px] font-bold text-pink-600">
+                              {String(i + 1).padStart(2, "0")}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-[15px] font-bold text-[#1e1b3a]">
+                            {s.name}
+                          </td>
+                          <td className="px-3 py-2.5 text-[#4b4769]">
+                            {s.description || "—"}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span className="flex flex-wrap gap-2.5">
+                              {DOC_BTN.map(([k, l, d, tone, bg]) => (
+                                <DocLink
+                                  key={k}
+                                  url={s[k]}
+                                  label={l}
+                                  d={d}
+                                  tone={tone}
+                                  bg={bg}
+                                />
+                              ))}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="rounded-xl bg-slate-50 px-4 py-5 text-center text-sm text-slate-500">
+                    No sub-modules yet.
+                    {!ro.on && " Open ••• → Edit module to add them."}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+      {!p.modules.length && (
+        <p className={`${card} p-8 text-center text-sm text-slate-500`}>
+          No modules yet.{!ro.on && " Add the first one with + Add Module."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ModuleForm({
+  m,
+  p,
+  people,
+  onSave,
+  onCancel,
+  onDelete,
+}: {
+  m?: Module;
+  p: Project;
+  people: { id: string; name: string }[];
+  onSave: (d: Omit<Module, "id">) => Promise<void>;
+  onCancel: () => void;
+  onDelete?: () => void;
+}) {
+  const [f, setF] = useState({
+    name: m?.name ?? "",
+    epic: m?.epic ?? "",
+    frontend: m?.frontend ?? "",
+    backend: m?.backend ?? "",
+    description: m?.description ?? "",
+    start: m?.start ?? "",
+    due: m?.due ?? "",
+    assignees: m?.assignees ?? [],
+  });
+  const [subs, setSubs] = useState<SubModule[]>(m?.subs ?? []);
+  const [openSub, setOpenSub] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!f.name.trim()) return;
+    setBusy(true);
+    try {
+      await onSave({
+        name: f.name.trim(),
+        epic: f.epic.trim(),
+        frontend: f.frontend.trim(),
+        backend: f.backend.trim(),
+        description: f.description.trim(),
+        start: f.start || null,
+        due: f.due || null,
+        assignees: f.assignees,
+        subs: subs
+          .map((s) => ({ ...s, name: s.name.trim() }))
+          .filter((s) => s.name || s.epic || s.frontend || s.backend),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const setSub = (id: string, k: keyof SubModule, v: string) =>
+    setSubs((l) => l.map((s) => (s.id === id ? { ...s, [k]: v } : s)));
+  return (
+    <form onSubmit={submit} className="space-y-3.5">
+      <p className="-mt-2 text-sm text-slate-500">
+        A part of {p.name}, usually one EPIC.
+      </p>
+      <label className="block text-sm font-semibold">
+        Module name
+        <input
+          autoFocus
+          required
+          className={`${inp} mt-1`}
+          value={f.name}
+          onChange={(e) => setF({ ...f, name: e.target.value })}
+          placeholder="e.g. Announcement"
+        />
+      </label>
+      <fieldset>
+        <legend className="text-sm font-semibold">Documentation links</legend>
+        <div className="mt-1 grid gap-2 sm:grid-cols-3">
+          {(
+            [
+              ["epic", "EPIC documentation"],
+              ["frontend", "FE documentation"],
+              ["backend", "BE documentation"],
+            ] as const
+          ).map(([k, l]) => (
+            <input
+              key={k}
+              aria-label={l}
+              type="text"
+              inputMode="url"
+              className={inp}
+              placeholder={`${l} link`}
+              value={f[k]}
+              onChange={(e) => setF({ ...f, [k]: e.target.value })}
+            />
+          ))}
+        </div>
+      </fieldset>
+      <label className="block text-sm font-semibold">
+        Description
+        <textarea
+          rows={2}
+          className={`${inp} mt-1 py-2`}
+          value={f.description}
+          onChange={(e) => setF({ ...f, description: e.target.value })}
+          placeholder="What this module does"
+        />
+      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm font-semibold">
+          Start date
+          <input
+            type="date"
+            className={`${inp} mt-1`}
+            value={f.start ?? ""}
+            onChange={(e) => setF({ ...f, start: e.target.value })}
+          />
+        </label>
+        <label className="block text-sm font-semibold">
+          Due date
+          <input
+            type="date"
+            className={`${inp} mt-1`}
+            value={f.due ?? ""}
+            min={f.start || undefined}
+            onChange={(e) => setF({ ...f, due: e.target.value })}
+          />
+        </label>
+      </div>
+      <fieldset>
+        <legend className="text-sm font-semibold">Assigned to</legend>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {people.map((x) => {
+            const on = f.assignees.includes(x.id);
+            return (
+              <button
+                key={x.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  setF({
+                    ...f,
+                    assignees: on
+                      ? f.assignees.filter((y) => y !== x.id)
+                      : [...f.assignees, x.id],
+                  })
+                }
+                className={`flex min-h-[38px] items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-[13px] font-medium ${on ? "border-pink-300 bg-pink-50" : "border-slate-200"}`}
+              >
+                <Av name={x.name} teal={x.id !== "me"} />
+                {x.name}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend className="text-sm font-semibold">Sub-modules</legend>
+        <div className="mt-1 rounded-xl border border-slate-200">
+          {subs.map((s) => (
+            <div
+              key={s.id}
+              className="border-b border-slate-100 p-2 last:border-0"
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  aria-label="Sub-module name"
+                  className="min-h-[38px] flex-1 rounded-lg border border-transparent px-2 text-sm hover:border-slate-200 focus:border-pink-300 focus:outline-none"
+                  value={s.name}
+                  onChange={(e) => setSub(s.id, "name", e.target.value)}
+                  placeholder="Sub-module name"
+                />
+                <input
+                  aria-label="Sub-module description"
+                  className="hidden min-h-[38px] flex-[1.3] rounded-lg border border-transparent px-2 text-sm hover:border-slate-200 focus:border-pink-300 focus:outline-none sm:block"
+                  value={s.description ?? ""}
+                  onChange={(e) => setSub(s.id, "description", e.target.value)}
+                  placeholder="Short description"
+                />
+                <button
+                  type="button"
+                  onClick={() => setOpenSub(openSub === s.id ? null : s.id)}
+                  className="min-h-[34px] rounded-lg px-2 text-[11px] font-semibold text-slate-500 hover:bg-slate-100"
+                >
+                  EPIC · FE · BE links {openSub === s.id ? "▴" : "▾"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Remove sub-module"
+                  onClick={() => setSubs(subs.filter((x) => x.id !== s.id))}
+                  className="h-8 w-8 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                >
+                  ✕
+                </button>
+              </div>
+              {openSub === s.id && (
+                <div className="mt-1 grid gap-1.5 pl-2 sm:grid-cols-3">
+                  {(
+                    [
+                      ["epic", "EPIC link"],
+                      ["frontend", "FE link"],
+                      ["backend", "BE link"],
+                    ] as const
+                  ).map(([k, l]) => (
+                    <input
+                      key={k}
+                      aria-label={l}
+                      type="url"
+                      className="min-h-[36px] rounded-lg border border-slate-200 px-2 text-xs"
+                      placeholder={l}
+                      value={s[k]}
+                      onChange={(e) => setSub(s.id, k, e.target.value)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              const id = uid();
+              setSubs([
+                ...subs,
+                { id, name: "", epic: "", frontend: "", backend: "" },
+              ]);
+              setOpenSub(null);
+            }}
+            className="min-h-[40px] w-full px-3 text-left text-sm font-semibold text-pink-600 hover:bg-pink-50"
+          >
+            + Add sub-module
+          </button>
+        </div>
+      </fieldset>
+      <Actions
+        onCancel={onCancel}
+        onDelete={onDelete}
+        busy={busy}
+        label={m ? "Save" : "Create Module"}
+      />
+    </form>
+  );
+}
+
+/* ------------------------------ tasks ------------------------------ */
+export function TasksTab({ p }: { p: Project }) {
+  const ro = useRo();
+  const { db } = useData();
+  const { openTask } = useTaskActions();
+  const people = usePeople(p);
+  const [q, setQ] = useState("");
+  const [who, setWho] = useState(ro.on && ro.me ? ro.me : "");
+  const [mod, setMod] = useState("");
+  const ts = db.tasks.filter((t) => t.projectId === p.id);
+  const isTodo = (t: Task) => t.status === "Backlog" || t.status === "Active";
+  const done = ts.filter((t) => t.status === "Complete").length;
+  const pct = ts.length ? Math.round((done / ts.length) * 100) : 0;
+  const modOf = (t: Task) =>
+    t.subId
+      ? p.modules.find((m) => m.subs.some((s) => s.id === t.subId))
+      : undefined;
+  const ql = q.trim().toLowerCase();
+  const list = ts.filter(
+    (t) =>
+      (!who || (t.internId ?? "me") === who) &&
+      (!mod || modOf(t)?.id === mod) &&
+      (!ql || `${t.title} ${t.notes}`.toLowerCase().includes(ql)),
+  );
+  const filters = (who && !(ro.on && who === ro.me) ? 1 : 0) + (mod ? 1 : 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#efe9f3] bg-white p-3 sm:grid-cols-5">
+          {(
+            [
+              [D.list, ts.length, "Total Tasks", "bg-pink-100 text-pink-700"],
+              [
+                D.circle,
+                ts.filter(isTodo).length,
+                "To Do",
+                "bg-slate-100 text-slate-600",
+              ],
+              [
+                D.bolt,
+                ts.filter((t) => t.status === "In Progress").length,
+                "In Progress",
+                "bg-violet-100 text-violet-700",
+              ],
+              [
+                D.eye,
+                ts.filter((t) => t.status === "In Review").length,
+                "In Review",
+                "bg-sky-100 text-sky-700",
+              ],
+              [D.check, done, "Completed", "bg-green-100 text-green-700"],
+            ] as const
+          ).map(([d, n, l, cls]) => (
+            <div key={l} className="flex items-center gap-2.5 px-1 py-1">
+              <span
+                className={`flex h-10 w-10 flex-none items-center justify-center rounded-xl ${cls}`}
+              >
+                <Svg d={d} />
+              </span>
+              <span>
+                <b className="block text-2xl leading-none">{n}</b>
+                <span className="text-[13px] text-[#4b4769]">{l}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="rounded-2xl border border-[#efe9f3] bg-white p-4">
+          <div className="flex justify-between">
+            <b className="text-[15px]">Task Completion</b>
+            <b>{pct}%</b>
+          </div>
+          <div className="my-2 h-2 rounded-full bg-slate-100">
+            <div
+              className="h-2 rounded-full bg-pink-500"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <span className="text-[13px] text-slate-500">
+            {done} of {ts.length} tasks completed
+          </span>
+        </div>
+      </div>
+      <section className={`${card} space-y-3 p-4`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-[220px] flex-1">
+            <h2 className="text-lg font-semibold">
+              {ro.on ? "Project Tasks" : "Task Board"}
+            </h2>
+            <p className="text-[13px] text-[#4b4769]">
+              {ro.on
+                ? "Your tasks, or the whole team’s. Read only."
+                : "Drag a card to another column to change its status."}
+            </p>
+          </div>
+          {ro.on && ro.me && (
+            <div
+              role="group"
+              aria-label="Whose tasks"
+              className="flex rounded-xl bg-[#f3f1f6] p-1"
+            >
+              {(
+                [
+                  [ro.me, "My tasks"],
+                  ["", "Whole team"],
+                ] as const
+              ).map(([v, l]) => (
+                <button
+                  key={l}
+                  type="button"
+                  aria-pressed={who === v}
+                  onClick={() => setWho(v)}
+                  className={`min-h-[36px] rounded-lg px-3.5 text-[13px] font-semibold ${who === v ? "bg-white text-pink-700 shadow-sm" : "text-[#4b4769]"}`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          )}
+          <Search value={q} onChange={setQ} ph="Search tasks…" />
+          {!ro.on && (
+            <select
+              aria-label="Assignee"
+              value={who}
+              onChange={(e) => setWho(e.target.value)}
+              className={sel}
+            >
+              <option value="">All assignees</option>
+              {people.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label="Module"
+            value={mod}
+            onChange={(e) => setMod(e.target.value)}
+            className={sel}
+          >
+            <option value="">All modules</option>
+            {p.modules.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          {filters > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setWho(ro.on && ro.me ? ro.me : "");
+                setMod("");
+              }}
+              className="min-h-[40px] rounded-xl px-2 text-sm font-medium text-pink-700 hover:bg-pink-50"
+            >
+              Clear ({filters})
+            </button>
+          )}
+          {!ro.on && (
+            <button
+              type="button"
+              onClick={() => openTask(undefined, { projectId: p.id })}
+              className="min-h-[40px] rounded-xl bg-pink-600 px-4 text-sm font-semibold text-white hover:bg-pink-700"
+            >
+              + New Task
+            </button>
+          )}
+        </div>
+        <TaskBoard tasks={list} preset={{ projectId: p.id }} />
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------ documentation ------------------------------ */
+const DOC_GROUPS = [
+  "Project Brief",
+  "Requirements",
+  "Technical Specs",
+  "Meeting Notes",
+  "Guides & SOP",
+];
+const GROUP_BG = [
+  "bg-pink-50",
+  "bg-violet-50",
+  "bg-sky-50",
+  "bg-amber-50",
+  "bg-green-50",
+  "bg-slate-50",
+];
+const platOf = (l: ProjectLink) => detectPlatform(l.url) || "Website";
+
+const ago = (s?: string) => {
+  if (!s) return "—";
+  const d = Math.round((Date.now() - new Date(s).getTime()) / 864e5);
+  return d <= 0
+    ? "Today"
+    : d === 1
+      ? "Yesterday"
+      : d < 30
+        ? `${d} days ago`
+        : fmt(s.slice(0, 10));
+};
+export function DocsTab({
+  p,
+  save,
+}: {
+  p: Project;
+  save: (d: Partial<Project>) => Promise<void>;
+}) {
+  const ro = useRo();
+  const { db } = useData();
+  const { openModal, closeModal, toast, confirm } = useUi();
+  const people = usePeople(p);
+  const [q, setQ] = useState("");
+  const [g, setG] = useState("all");
+  const [src, setSrc] = useState("");
+  const [sort, setSort] = useState<"upd" | "name">("upd");
+  const groups = [...new Set(p.links.map((l) => l.group))];
+  const ql = q.trim().toLowerCase();
+  const nameOf = (id?: string) =>
+    id ? (people.find((x) => x.id === id)?.name ?? "—") : "—";
+  const list = p.links
+    .filter(
+      (l) =>
+        (g === "all" || l.group === g) &&
+        (!src || platOf(l) === src) &&
+        (!ql ||
+          `${l.name} ${l.notes} ${l.group} ${l.url}`
+            .toLowerCase()
+            .includes(ql)),
+    )
+    .sort((a, b) =>
+      sort === "name"
+        ? a.name.localeCompare(b.name)
+        : (b.updatedAt ?? b.addedAt ?? "").localeCompare(
+            a.updatedAt ?? a.addedAt ?? "",
+          ),
+    );
+  const sources = [...new Set(p.links.map(platOf))];
+  const recent = [...p.links]
+    .filter((l) => l.updatedAt || l.addedAt)
+    .sort((a, b) =>
+      (b.updatedAt ?? b.addedAt ?? "").localeCompare(
+        a.updatedAt ?? a.addedAt ?? "",
+      ),
+    )
+    .slice(0, 4);
+
+  const open = (l?: ProjectLink, newGroup?: boolean) =>
+    openModal(
+      <LinkForm
+        l={l}
+        p={p}
+        people={people}
+        groups={groups}
+        startNewGroup={newGroup}
+        onCancel={closeModal}
+        onDelete={
+          l
+            ? async () => {
+                if (
+                  !(await confirm(
+                    <>
+                      Delete <b>{l.name}</b>?
+                    </>,
+                  ))
+                )
+                  return;
+                await save({ links: p.links.filter((x) => x.id !== l.id) });
+                closeModal();
+                toast("Link deleted");
+              }
+            : undefined
+        }
+        onSave={async (d) => {
+          const now = new Date().toISOString();
+          await save({
+            links: l
+              ? p.links.map((x) =>
+                  x.id === l.id ? { ...x, ...d, updatedAt: now } : x,
+                )
+              : [...p.links, { id: uid(), ...d, addedAt: now, updatedAt: now }],
+          });
+          closeModal();
+          toast(l ? "Saved" : "Link added");
+        }}
+      />,
+      { title: l ? "Edit Link" : "Add Link", wide: true },
+    );
+  const copy = async (u: string) => {
+    try {
+      await navigator.clipboard.writeText(u);
+      toast("Link copied");
+    } catch {
+      toast("Couldn't copy");
+    }
+  };
+
+  return (
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <section className={`${card} space-y-3 p-4`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-[240px] flex-1">
+            <h2 className="text-xl font-semibold">Documentation</h2>
+            <p className="text-[13px] text-slate-500">
+              Links to every document for {p.name}: Docmost, Google Drive, Figma
+              and GitLab. Documents stay where they are.
+            </p>
+          </div>
+          <Search value={q} onChange={setQ} ph="Search documentation…" />
+        </div>
+        {groups.length > 0 && (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {groups.slice(0, 6).map((x, k) => (
+              <button
+                key={x}
+                type="button"
+                onClick={() => setG(g === x ? "all" : x)}
+                className={`rounded-xl p-3 text-left ${GROUP_BG[k % GROUP_BG.length]} ${g === x ? "ring-2 ring-pink-400" : ""}`}
+              >
+                <span className="block truncate text-[13px] font-semibold">
+                  {x}
+                </span>
+                <b className="text-xl">
+                  {p.links.filter((l) => l.group === x).length}
+                </b>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Pills
+            value={g}
+            onChange={setG}
+            items={[
+              ["all", "All", p.links.length],
+              ...groups.map((x) => [x, x] as [string, string]),
+            ]}
+          />
+          <span className="flex-1" />
+          <select
+            aria-label="Source"
+            value={src}
+            onChange={(e) => setSrc(e.target.value)}
+            className={sel}
+          >
+            <option value="">Source: All</option>
+            {sources.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Sort"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as typeof sort)}
+            className={sel}
+          >
+            <option value="upd">Sort: Last updated</option>
+            <option value="name">Sort: Name</option>
+          </select>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead>
+              <tr className="bg-[#fdf2f8] text-left text-xs font-semibold text-[#4b4769]">
+                <th className="px-3 py-2.5">Document</th>
+                <th className="px-3 py-2.5">Category</th>
+                <th className="px-3 py-2.5">Source</th>
+                <th className="px-3 py-2.5">Owner</th>
+                <th className="px-3 py-2.5">Last Updated</th>
+                <th className="px-3 py-2.5">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((l) => {
+                const pl = platOf(l);
+                const ps = PLATFORM_STYLE[pl] ?? PLATFORM_STYLE.Website;
+                const m = l.moduleId
+                  ? p.modules.find((x) => x.id === l.moduleId)
+                  : undefined;
+                return (
+                  <tr key={l.id} className="border-t border-[#f3eff6]">
+                    <td className="min-w-[220px] max-w-[300px] px-3 py-2.5">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg text-xs font-bold ${ps.cls}`}
+                        >
+                          {ps.short}
+                        </span>
+                        <div className="min-w-0">
+                          <a
+                            href={safeUrl(l.url)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold hover:underline"
+                          >
+                            {l.name} ↗
+                          </a>
+                          <span className="block truncate text-xs text-slate-500">
+                            {l.notes || stripProto(l.url)}
+                            {m ? ` · ${m.name}` : ""}
+                            {l.forInterns === false
+                              ? " · Hidden from interns"
+                              : ""}
+                          </span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className="whitespace-nowrap rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-medium">
+                        {l.group}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-[13px]">{pl}</td>
+                    <td className="px-3 py-2.5 text-[13px]">
+                      {nameOf(l.owner)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-[13px] text-slate-600">
+                      {ago(l.updatedAt ?? l.addedAt)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5">
+                      <a
+                        href={safeUrl(l.url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open ${l.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"
+                      >
+                        <Svg d={D.ext} className="h-4 w-4" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => copy(l.url)}
+                        aria-label={`Copy ${l.name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"
+                      >
+                        <Svg d={D.copy} className="h-4 w-4" />
+                      </button>
+                      {!ro.on && (
+                        <button
+                          type="button"
+                          onClick={() => open(l)}
+                          aria-label={`Edit ${l.name}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"
+                        >
+                          ✎
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!list.length && (
+            <p className="p-6 text-center text-sm text-slate-500">
+              {p.links.length
+                ? "No links match."
+                : "No documentation links yet. Add one with + Add Link."}
+            </p>
+          )}
+        </div>
+      </section>
+      <aside className="space-y-4">
+        {!ro.on && (
+          <section className={`${card} p-4`}>
+            <h3 className="mb-2 font-semibold">Documentation Actions</h3>
+            <button
+              type="button"
+              onClick={() => open()}
+              className="mb-2 flex min-h-[44px] w-full items-center justify-center rounded-xl bg-pink-600 text-sm font-semibold text-white hover:bg-pink-700"
+            >
+              + Add Link
+            </button>
+            <button
+              type="button"
+              onClick={() => open(undefined, true)}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-pink-200 text-sm font-semibold text-pink-700 hover:bg-pink-50"
+            >
+              <Svg d={D.folder} className="h-4 w-4" />
+              Create Category
+            </button>
+          </section>
+        )}
+        <section className={`${card} p-4`}>
+          <h3 className="mb-2 font-semibold">Links by Source</h3>
+          {sources.length ? (
+            <ul className="space-y-1.5">
+              {sources.map((x) => {
+                const ps = PLATFORM_STYLE[x] ?? PLATFORM_STYLE.Website;
+                return (
+                  <li key={x}>
+                    <button
+                      type="button"
+                      onClick={() => setSrc(src === x ? "" : x)}
+                      className={`flex w-full items-center gap-2.5 rounded-lg p-1 text-left text-sm hover:bg-slate-50 ${src === x ? "bg-pink-50" : ""}`}
+                    >
+                      <span
+                        className={`flex h-7 w-7 items-center justify-center rounded-md text-[10px] font-bold ${ps.cls}`}
+                      >
+                        {ps.short}
+                      </span>
+                      <span className="flex-1">{x}</span>
+                      <b>{p.links.filter((l) => platOf(l) === x).length}</b>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">No links yet.</p>
+          )}
+        </section>
+        <section className={`${card} p-4`}>
+          <h3 className="mb-2 font-semibold">Recent Updates</h3>
+          {recent.length ? (
+            <ul className="space-y-2">
+              {recent.map((l) => (
+                <li key={l.id} className="text-sm">
+                  <b className="block truncate">{l.name}</b>
+                  <span className="text-xs text-slate-500">
+                    {l.updatedAt && l.updatedAt !== l.addedAt
+                      ? "Updated"
+                      : "Added"}{" "}
+                    {ago(l.updatedAt ?? l.addedAt).toLowerCase()}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">Changes show here.</p>
+          )}
+          <p className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-500">
+            {p.links.filter((l) => l.forInterns !== false).length} of{" "}
+            {p.links.length} links visible to interns.{" "}
+            {db.interns.filter((i) => onProject(i, p.id)).length
+              ? ""
+              : "No interns on this project yet."}
+          </p>
+        </section>
+      </aside>
+    </div>
+  );
+}
+
+function LinkForm({
+  l,
+  p,
+  people,
+  groups,
+  startNewGroup,
+  onSave,
+  onCancel,
+  onDelete,
+}: {
+  l?: ProjectLink;
+  p: Project;
+  people: { id: string; name: string }[];
+  groups: string[];
+  startNewGroup?: boolean;
+  onSave: (d: Omit<ProjectLink, "id">) => Promise<void>;
+  onCancel: () => void;
+  onDelete?: () => void;
+}) {
+  const cats = [
+    ...new Set([
+      ...DOC_GROUPS,
+      ...groups,
+      ...PLINK_GROUPS.filter((x) => groups.includes(x)),
+    ]),
+  ];
+  const [f, setF] = useState({
+    url: l?.url ?? "",
+    name: l?.name ?? "",
+    group: l?.group ?? (startNewGroup ? "" : cats[0]),
+    moduleId: l?.moduleId ?? "",
+    owner: l?.owner ?? "me",
+    notes: l?.notes ?? "",
+    forInterns: l?.forInterns ?? true,
+  });
+  const [newCat, setNewCat] = useState(!!startNewGroup);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const det = detectPlatform(f.url);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!safeUrl(f.url.trim()))
+      return setErr("The URL must start with https:// or http://");
+    if (!f.group.trim()) return setErr("Pick or type a category.");
+    setErr("");
+    setBusy(true);
+    try {
+      await onSave({
+        url: f.url.trim(),
+        name: f.name.trim() || stripProto(f.url.trim()),
+        group: f.group.trim(),
+        moduleId: f.moduleId || null,
+        owner: f.owner,
+        notes: f.notes.trim(),
+        forInterns: f.forInterns,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-3.5">
+      <p className="-mt-2 text-sm text-slate-500">
+        Documents stay where they are; {p.name} keeps the link.
+      </p>
+      <label className="block text-sm font-semibold">
+        URL
+        <input
+          autoFocus
+          required
+          type="url"
+          className={`${inp} mt-1`}
+          value={f.url}
+          onChange={(e) => setF({ ...f, url: e.target.value })}
+          placeholder="https://"
+        />
+        {det && (
+          <span className="mt-1 block text-xs font-medium text-green-700">
+            ✓ {det} page detected
+          </span>
+        )}
+      </label>
+      <label className="block text-sm font-semibold">
+        Title
+        <input
+          className={`${inp} mt-1`}
+          value={f.name}
+          onChange={(e) => setF({ ...f, name: e.target.value })}
+          placeholder="e.g. API Documentation"
+        />
+      </label>
+      <fieldset>
+        <legend className="text-sm font-semibold">Category</legend>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {cats.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={!newCat && f.group === c}
+              onClick={() => {
+                setNewCat(false);
+                setF({ ...f, group: c });
+              }}
+              className={`min-h-[36px] rounded-xl border px-3 text-[13px] font-medium ${!newCat && f.group === c ? "border-pink-300 bg-pink-50 text-pink-700" : "border-slate-200"}`}
+            >
+              {c}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-pressed={newCat}
+            onClick={() => {
+              setNewCat(true);
+              setF({ ...f, group: "" });
+            }}
+            className={`min-h-[36px] rounded-xl border border-dashed px-3 text-[13px] font-medium ${newCat ? "border-pink-300 bg-pink-50 text-pink-700" : "border-slate-300 text-slate-600"}`}
+          >
+            + New category
+          </button>
+        </div>
+        {newCat && (
+          <input
+            autoFocus={startNewGroup}
+            aria-label="New category name"
+            className={`${inp} mt-2`}
+            value={f.group}
+            onChange={(e) => setF({ ...f, group: e.target.value })}
+            placeholder="Category name"
+          />
+        )}
+      </fieldset>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm font-semibold">
+          Module (optional)
+          <select
+            className={`${inp} mt-1`}
+            value={f.moduleId ?? ""}
+            onChange={(e) => setF({ ...f, moduleId: e.target.value })}
+          >
+            <option value="">— None —</option>
+            {p.modules.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm font-semibold">
+          Owner
+          <select
+            className={`${inp} mt-1`}
+            value={f.owner}
+            onChange={(e) => setF({ ...f, owner: e.target.value })}
+          >
+            {people.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="block text-sm font-semibold">
+        Description
+        <textarea
+          rows={2}
+          className={`${inp} mt-1 py-2`}
+          value={f.notes}
+          onChange={(e) => setF({ ...f, notes: e.target.value })}
+          placeholder="What's inside"
+        />
+      </label>
+      <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl bg-slate-50 px-3 text-sm">
+        <input
+          type="checkbox"
+          checked={f.forInterns}
+          onChange={(e) => setF({ ...f, forInterns: e.target.checked })}
+          className="h-4 w-4 accent-pink-600"
+        />
+        <span>
+          <b>Visible to interns</b>{" "}
+          <span className="text-slate-500">
+            Shows in their portal under Documentation.
+          </span>
+        </span>
+      </label>
+      {err && (
+        <p role="alert" className="text-sm font-medium text-red-600">
+          {err}
+        </p>
+      )}
+      <Actions
+        onCancel={onCancel}
+        onDelete={onDelete}
+        busy={busy}
+        label={l ? "Save" : "Add Link"}
+      />
+    </form>
+  );
+}

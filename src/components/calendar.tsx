@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { fmtShort, iso, shortName, today } from "@/lib/format";
+import { projectMilestones } from "@/lib/milestones";
+import { CalSideBox, CalView, type CalItem } from "./calview";
+import { addDays, fmtShort, iso, shortName, today } from "@/lib/format";
 import { C } from "@/lib/styles";
 import { EVENT_TYPES, type CalEvent, type Db } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
@@ -449,5 +451,205 @@ export function CalendarBoard({ readOnly }: { readOnly?: boolean }) {
         )}
       </Card>
     </div>
+  );
+}
+
+/** All your calendar items: task due dates, milestones, internships and events. */
+export function calItems(
+  db: Db,
+  open: { task: (id: string) => void; event: (id: string) => void },
+): CalItem[] {
+  const pn = (id: string | null) => db.projects.find((p) => p.id === id)?.name;
+  const who = (id: string | null) => {
+    const i = id ? db.interns.find((x) => x.id === id) : undefined;
+    return i ? shortName(i) : "You";
+  };
+  const join = (...a: (string | undefined | false)[]) =>
+    a.filter(Boolean).join(" · ");
+  const out: CalItem[] = [];
+  for (const t of db.tasks) {
+    if (!t.dueDate) continue;
+    out.push({
+      key: "t" + t.id,
+      date: t.dueDate,
+      title: t.title,
+      meta: join(pn(t.projectId), who(t.internId)),
+      kind: "task",
+      done: t.status === "Complete",
+      projectId: t.projectId,
+      person: t.internId ?? "me",
+      onClick: () => open.task(t.id),
+    });
+  }
+  for (const p of db.projects) {
+    if (p.milestones?.length) {
+      for (const m of projectMilestones(p, db.tasks)) {
+        const d = m.end || m.start;
+        if (d)
+          out.push({
+            key: "m" + m.id,
+            date: d,
+            title: m.title,
+            meta: join(p.name, `${m.kind} milestone`),
+            kind: "ms",
+            done: !!m.doneOn,
+            projectId: p.id,
+            href: `/projects/${p.id}`,
+          });
+      }
+    } else if (p.milestoneDate && p.nextMilestone) {
+      out.push({
+        key: "m" + p.id,
+        date: p.milestoneDate,
+        title: p.nextMilestone,
+        meta: join(p.name, "Milestone"),
+        kind: "ms",
+        projectId: p.id,
+        href: `/projects/${p.id}`,
+      });
+    }
+  }
+  for (const i of db.interns) {
+    if (i.startDate)
+      out.push({
+        key: "is" + i.id,
+        date: i.startDate,
+        title: `Internship starts: ${shortName(i)}`,
+        meta: "Intern",
+        kind: "intern",
+        person: i.id,
+        projectId: i.projectId,
+        href: `/interns/${i.id}`,
+      });
+    if (i.endDate)
+      out.push({
+        key: "ie" + i.id,
+        date: i.endDate,
+        title: `Internship ends: ${shortName(i)}`,
+        meta: "Intern",
+        kind: "intern",
+        person: i.id,
+        projectId: i.projectId,
+        href: `/interns/${i.id}`,
+      });
+  }
+  for (const e of db.events) {
+    const kind =
+      e.type === "Meeting"
+        ? "meet"
+        : e.type === "Leave"
+          ? "leave"
+          : e.type === "Deadline"
+            ? "due"
+            : "other";
+    const aud =
+      e.audience === "all"
+        ? "All interns"
+        : e.audience
+          ? `With ${who(e.audience)}`
+          : "";
+    out.push({
+      key: "e" + e.id,
+      date: e.date,
+      time: e.time,
+      title: e.title,
+      meta: join(pn(e.projectId), e.time, aud, e.notes),
+      kind,
+      projectId: e.projectId,
+      person: e.audience && e.audience !== "all" ? e.audience : undefined,
+      onClick: () => open.event(e.id),
+    });
+  }
+  return out;
+}
+
+/** The Calendar page. */
+export function MentorCalendar() {
+  const { db } = useData();
+  const { openTask } = useTaskActions();
+  const openEvent = useEventForm();
+  const items = calItems(db, {
+    task: (id) => {
+      const t = db.tasks.find((x) => x.id === id);
+      if (t) openTask(t);
+    },
+    event: (id) => {
+      const e = db.events.find((x) => x.id === id);
+      if (e) openEvent(e);
+    },
+  });
+  const t0 = today(),
+    n30 = addDays(30);
+  const fmt = (s: string) =>
+    new Date(s + "T00:00:00").toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    });
+  const away = [
+    ...db.events
+      .filter((e) => e.type === "Leave" && e.date >= t0 && e.date <= n30)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((e) => ({
+        key: "l" + e.id,
+        initial:
+          e.title
+            .replace(/^(AL|MC|EL)\s*[·:-]?\s*/i, "")
+            .charAt(0)
+            .toUpperCase() || "L",
+        name: e.title,
+        text: `On leave ${fmt(e.date)}`,
+        cls: "bg-green-100 text-green-800",
+      })),
+    ...db.interns
+      .filter(
+        (i) =>
+          i.status !== "Completed" &&
+          i.endDate &&
+          i.endDate >= t0 &&
+          i.endDate <= n30,
+      )
+      .map((i) => ({
+        key: "ie" + i.id,
+        initial: shortName(i).charAt(0).toUpperCase(),
+        name: shortName(i),
+        text: `Internship ends ${fmt(i.endDate)}`,
+        cls: "bg-amber-100 text-amber-800",
+        href: `/interns/${i.id}`,
+      })),
+    ...db.interns
+      .filter(
+        (i) => i.startDate && i.startDate <= t0 && i.startDate >= addDays(-14),
+      )
+      .map((i) => ({
+        key: "is" + i.id,
+        initial: shortName(i).charAt(0).toUpperCase(),
+        name: shortName(i),
+        text: `Started ${fmt(i.startDate)}`,
+        cls: "bg-teal-100 text-teal-800",
+        href: `/interns/${i.id}`,
+      })),
+  ];
+  return (
+    <CalView
+      accent="pink"
+      title="Calendar"
+      sub="Plan, track and manage project activities, milestones and team availability."
+      items={items}
+      projects={db.projects.map((p) => ({ id: p.id, name: p.name }))}
+      people={[
+        { id: "me", name: "You" },
+        ...db.interns
+          .filter((i) => i.status !== "Completed")
+          .map((i) => ({ id: i.id, name: shortName(i) })),
+      ]}
+      onAdd={(d) => openEvent(undefined, d)}
+      aside={
+        <CalSideBox
+          title="Team availability"
+          rows={away}
+          empty="Nobody is away in the next 30 days."
+        />
+      }
+    />
   );
 }

@@ -44,6 +44,7 @@ export async function POST(req: Request) {
     kind !== "assigned" &&
     kind !== "review" &&
     kind !== "note" &&
+    kind !== "link" &&
     kind !== "test"
   )
     return Response.json({ error: "Unknown kind" }, { status: 400 });
@@ -82,7 +83,9 @@ export async function POST(req: Request) {
   const taskId = str(b.taskId, 60)?.replace(/[^A-Za-z0-9_-]/g, "");
   const link = taskId
     ? `${origin}/portal/tasks?task=${taskId}`
-    : `${origin}/portal`;
+    : kind === "link"
+      ? `${origin}/portal/links`
+      : `${origin}/portal`;
   const m = buildMail(n, link);
   try {
     await sendMail(to, m.subject, m.html, m.text, user.email);

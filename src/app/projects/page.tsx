@@ -1,127 +1,207 @@
 "use client";
 
-import Link from "next/link";
-import { sortProjects, useProjectForm, useVersionForm, VerChip } from "@/components/projects";
-import { useData } from "@/components/providers/DataProvider";
-import { Badge, Btn, Card, Empty, PageHead } from "@/components/ui";
-import { isActive, onProject, overdue, shortName } from "@/lib/format";
-import { C } from "@/lib/styles";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { CurrentTimeline } from "@/components/milestones";
+import {
+  //DeploymentTab,
+  OverviewTab,
+  ProjectHero,
+  TeamTab,
+} from "@/components/projectTabs";
+import { DocsTab, ModulesTab, TasksTab } from "@/components/projectWork";
+import { pcard } from "@/components/portal/layout";
+import { usePortal } from "@/components/portal/PortalProvider";
+import { DataCtx, type DataState } from "@/components/providers/DataProvider";
+import { RoCtx } from "@/components/providers/ReadOnly";
+import {
+  COLLECTIONS,
+  type CalEvent,
+  type Db,
+  type Intern,
+  type MentorProfile,
+} from "@/lib/types";
 
-const ACCENT = [
-  { wrap: "bg-pink-50 text-pink-600", bar: "bg-pink-500", d: "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" },
-  { wrap: "bg-purple-50 text-purple-700", bar: "bg-purple-600", d: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" },
-  { wrap: "bg-indigo-50 text-indigo-600", bar: "bg-indigo-500", d: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5" },
-  { wrap: "bg-emerald-50 text-emerald-600", bar: "bg-emerald-500", d: "M5 20v-6M10 20V9M15 20v-8M20 20V5" },
+const TABS: [string, string][] = [
+  ["overview", "Overview"],
+  ["modules", "Modules"],
+  ["tasks", "Tasks"],
+  ["docs", "Documentation"],
+  // ["deploy", "Deployment"],
+  ["team", "Team"],
 ];
-const chip = "rounded-full px-2.5 py-0.5 text-[11px] font-medium";
+const readOnly = async () => {
+  throw new Error("Read only");
+};
 
-export default function ProjectsPage() {
-  const { db } = useData();
-  const openProject = useProjectForm();
-  const openVersion = useVersionForm();
-  const ps = sortProjects(db.projects);
-  const th = "px-3 py-2 align-bottom";
-  const pic = ps.filter((p) => p.role === "PIC").length;
-  const maint = ps.filter((p) => p.phase === "Maintenance").length;
+/** The intern's project page: the same screens as yours, read only and in teal. */
+export default function PortalProject() {
+  const { view } = usePortal();
+  const qs = useSearchParams();
+  const [pick, setPick] = useState(qs.get("p") ?? "");
+  const [tab, setTab] = useState("overview");
+  useEffect(() => {
+    const t = qs.get("tab");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (t && TABS.some(([k]) => k === t)) setTab(t);
+  }, [qs]);
+  const goTab = (t: string) => {
+    setTab(t);
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set("tab", t);
+      window.history.replaceState(null, "", u.toString());
+    } catch {}
+  };
 
+  const P = view?.projects.find((p) => p.id === pick) ?? view?.projects[0];
+  const state = useMemo<DataState | null>(() => {
+    if (!view || !P?.full) return null;
+    const f = P.full;
+    const db = Object.fromEntries(
+      COLLECTIONS.map((c) => [c, []]),
+    ) as unknown as Db;
+    db.projects = [f.project];
+    db.tasks = f.tasks;
+    db.interns = f.people.map(
+      (x) =>
+        ({
+          ...x,
+          university: "",
+          course: "",
+          email: "",
+          notes: "",
+          checklist: {},
+        }) as Intern,
+    );
+    db.events = view.events.map(
+      (e) =>
+        ({
+          id: e.id,
+          title: e.title,
+          date: e.date,
+          time: e.time,
+          type: e.type,
+          projectId: e.projectId,
+          notes: e.notes,
+        }) as CalEvent,
+    );
+    db.profile = [
+      {
+        id: "mentor",
+        name: view.mentorName,
+        title: view.mentor?.title ?? "",
+        email: view.mentor?.email ?? "",
+        phone: view.mentor?.phone ?? "",
+      } as MentorProfile,
+    ];
+    return {
+      db,
+      ready: true,
+      error: null,
+      store: null as unknown as DataState["store"],
+      demo: false,
+      add: readOnly,
+      patch: readOnly,
+      del: readOnly,
+      resetDemo: async () => {},
+    };
+  }, [view, P]);
+
+  if (!view) return null;
+  if (!P)
+    return (
+      <div className={`${pcard} mx-auto mt-10 max-w-md text-center`}>
+        <h1 className="text-xl font-semibold">No project yet</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          Your mentor hasn&apos;t put you on a project. Ask {view.mentorName}{" "}
+          which one you&apos;ll join.
+        </p>
+      </div>
+    );
+  if (!state)
+    return (
+      <div className={`${pcard} mx-auto mt-10 max-w-md text-center`}>
+        <h1 className="text-xl font-semibold">{P.name}</h1>
+        <p className="mt-2 text-sm text-slate-600">
+          The project page is being updated. It shows up the next time{" "}
+          {view.mentorName} opens OrvexaPath.
+        </p>
+      </div>
+    );
+
+  const p = state.db.projects[0];
+  const save = async () => {};
   return (
-    <div className="space-y-4">
-      <PageHead title="Projects" sub={`${ps.length} projects · ${pic} you lead${maint ? ` · ${maint} in maintenance` : ""}`}>
-        <Btn onClick={() => openProject()}>+ New project</Btn>
-      </PageHead>
-      {ps.length > 0 && (
-        <section className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">
-          {ps.map((p, n) => {
-            const a = ACCENT[n % ACCENT.length];
-            const ts = db.tasks.filter((t) => t.projectId === p.id);
-            const counted = ts.filter((t) => t.status !== "Backlog");
-            const pct = counted.length ? Math.round((counted.filter((t) => t.status === "Complete").length / counted.length) * 100) : 0;
-            const act = ts.filter(isActive).length, hold = ts.filter((t) => t.status === "On Hold").length, od = ts.filter(overdue).length;
-            const its = db.interns.filter((i) => onProject(i, p.id) && i.status === "Active");
-            return (
-              <Link key={p.id} href={`/projects/${p.id}`} className="flex min-w-0 flex-col gap-3.5 rounded-2xl border border-[#f1e4ef] bg-white p-5 transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-pink-100">
-                <span className="flex items-center gap-3">
-                  <span className={`flex h-12 w-12 flex-none items-center justify-center rounded-[14px] ${a.wrap}`}>
-                    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={a.d} /></svg>
+    <RoCtx.Provider value={{ on: true, me: view.internId, base: "/portal" }}>
+      <DataCtx.Provider value={state}>
+        <div className="theme-teal space-y-4">
+          {view.projects.length > 1 && (
+            <div
+              role="group"
+              aria-label="Your projects"
+              className="flex flex-wrap gap-2"
+            >
+              {view.projects.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  aria-pressed={x.id === P.id}
+                  onClick={() => setPick(x.id)}
+                  className={`min-h-[38px] rounded-full px-4 text-sm font-semibold ${x.id === P.id ? "bg-teal-600 text-white" : "border border-[#e3efec] bg-white text-[#1e1b3a]"}`}
+                >
+                  {x.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <ProjectHero
+            p={p}
+            members={state.db.interns.length + 1}
+            roleLabel={P.role}
+          />
+          <div
+            role="tablist"
+            aria-label="Project"
+            className="flex gap-1 overflow-x-auto rounded-2xl border border-[#e3efec] bg-white px-2"
+          >
+            {TABS.map(([k, l]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                onClick={() => goTab(k)}
+                className={`-mb-px flex min-h-[48px] items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 text-sm font-semibold ${tab === k ? "border-teal-600 text-teal-700" : "border-transparent text-slate-600 hover:text-[#1e1b3a]"}`}
+              >
+                {l}
+                {k === "team" && (
+                  <span className="rounded-full bg-slate-100 px-1.5 text-[11px] text-slate-600">
+                    {state.db.interns.length + 1}
                   </span>
-                  <span className="min-w-0">
-                    <b className="block truncate text-[17px]">{p.name}</b>
-                    <span className="text-xs text-slate-500">{p.role === "PIC" ? "You lead this" : "Developer"}</span>
-                  </span>
-                  <Badge className={`ml-auto ${C.phase[p.phase]}`}>{p.phase}</Badge>
-                </span>
-                <span className="grid grid-cols-2 gap-2">
-                  <span className="min-w-0 rounded-[10px] bg-[#effcf3] px-3 py-2"><span className="block text-[11px] font-semibold text-green-800">LIVE</span><b className="block truncate font-mono text-sm" title={p.versionLive}>{p.versionLive || "—"}</b></span>
-                  <span className="min-w-0 rounded-[10px] bg-[#f5f3ff] px-3 py-2"><span className="block text-[11px] font-semibold text-violet-800">STAGING</span><b className="block truncate font-mono text-sm" title={p.versionStaging}>{p.versionStaging || "—"}</b></span>
-                </span>
-                <span className="flex items-center gap-2.5" title="Complete ÷ tasks that are not in Backlog">
-                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#ede9f2]"><span className={`block h-full rounded-full ${a.bar}`} style={{ width: `${pct}%` }} /></span>
-                  <b className="text-[13px] tabular-nums">{pct}%</b>
-                </span>
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className={`${chip} bg-violet-100 text-violet-800`}>{act} active</span>
-                  <span className={`${chip} ${hold ? "bg-amber-100 text-amber-800" : "bg-[#f1eef6] text-[#4b4769]"}`}>{hold} on hold</span>
-                  <span className={`${chip} ${od ? "bg-red-100 text-red-800" : "bg-[#f1eef6] text-[#4b4769]"}`}>{od} overdue</span>
-                  {its.length > 0 && <span className="ml-auto truncate text-xs text-teal-700" title={its.map((i) => i.name).join(", ")}>{its.map(shortName).join(", ")}</span>}
-                </span>
-              </Link>
-            );
-          })}
-        </section>
-      )}
-      <Card className="p-2">
-        <h2 className="flex items-center gap-2.5 px-3 pb-1 pt-2 text-lg font-semibold">
-          <span className="text-pink-500"><svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true"><path d="M5 20v-6M10 20V9M15 20v-8M20 20V5" /></svg></span>
-          All projects
-        </h2>
-        {ps.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
-              <thead>
-                <tr className="text-left text-xs font-semibold uppercase text-slate-500">
-                  <th rowSpan={2} className={th}>Project</th>
-                  <th rowSpan={2} className={th}>Role</th>
-                  <th rowSpan={2} className={th}>Status</th>
-                  <th colSpan={2} className="border-l border-slate-100 px-3 pb-0 pt-2 text-center">Version</th>
-                  <th rowSpan={2} className={`${th} text-right`}>Active Task</th>
-                  <th rowSpan={2} className={`${th} text-right`}>On Hold</th>
-                  <th rowSpan={2} className={`${th} text-right`}>Overdue</th>
-                </tr>
-                <tr className="text-left text-xs font-semibold uppercase text-slate-500">
-                  <th className="border-l border-slate-100 px-3 pb-2 pt-1 font-medium">Live</th>
-                  <th className="px-3 pb-2 pt-1 font-medium">Staging</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ps.map((p) => {
-                  const ts = db.tasks.filter((t) => t.projectId === p.id);
-                  const open = ts.filter(isActive).length, hold = ts.filter((t) => t.status === "On Hold").length, od = ts.filter(overdue).length;
-                  const ver = (v: string) => (
-                    <button onClick={() => openVersion(p)} title="Click to update version" className="rounded px-1 py-0.5 hover:bg-slate-100">
-                      <VerChip v={v} />
-                    </button>
-                  );
-                  return (
-                    <tr key={p.id} className="border-t border-slate-100 hover:bg-pink-50/40">
-                      <td className="px-3 py-2.5"><Link href={`/projects/${p.id}`} className="font-medium hover:underline">{p.name}</Link></td>
-                      <td className="px-3 py-2.5"><Badge className={C.role[p.role]}>{p.role}</Badge></td>
-                      <td className="px-3 py-2.5"><Badge className={C.phase[p.phase]}>{p.phase}</Badge></td>
-                      <td className="border-l border-slate-100 px-3 py-2.5">{ver(p.versionLive)}</td>
-                      <td className="px-3 py-2.5">{ver(p.versionStaging)}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{open}</td>
-                      <td className={`px-3 py-2.5 text-right tabular-nums ${hold ? "font-semibold text-red-600" : "text-slate-400"}`}>{hold}</td>
-                      <td className={`px-3 py-2.5 text-right tabular-nums ${od ? "font-semibold text-red-600" : "text-slate-400"}`}>{od}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                )}
+              </button>
+            ))}
           </div>
-        ) : (
-          <Empty>No projects yet.</Empty>
-        )}
-      </Card>
-      <p className="text-xs text-slate-400">Click a project to open its details: links, credentials, modules and tasks. Click a version in the table to update it. Progress = Complete ÷ tasks not in Backlog.</p>
-    </div>
+          {tab === "overview" && (
+            <OverviewTab
+              p={p}
+              goTab={goTab}
+              timeline={
+                <CurrentTimeline
+                  items={P.milestones ?? []}
+                  onOpen={() => goTab("tasks")}
+                />
+              }
+            />
+          )}
+          {tab === "modules" && <ModulesTab p={p} save={save} />}
+          {tab === "tasks" && <TasksTab p={p} />}
+          {tab === "docs" && <DocsTab p={p} save={save} />}
+          {/* {tab === "deploy" && <DeploymentTab p={p} save={save} />} */}
+          {tab === "team" && <TeamTab p={p} save={save} />}
+        </div>
+      </DataCtx.Provider>
+    </RoCtx.Provider>
   );
 }

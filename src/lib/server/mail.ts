@@ -62,6 +62,12 @@ function layout(opts: {
   body: string;
   button?: { label: string; href: string };
   footer: string;
+  /** Header label; the mentor's own emails say Mentor Workspace. */
+  label?: string;
+  /** Button colour (teal for interns, pink for you). */
+  accent?: string;
+  /** Extra HTML under the button. */
+  after?: string;
 }) {
   const rows = opts.rows
     .filter(([, v]) => v)
@@ -74,12 +80,13 @@ function layout(opts: {
 <span style="display:none;max-height:0;overflow:hidden">${esc(opts.preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5faf9;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e3efec;border-radius:16px;overflow:hidden">
-<tr><td style="background:#1e1b3a;padding:18px 24px;color:#ffffff;font-size:18px;font-weight:bold">Orvexa<span style="color:#2dd4bf">Path</span> <span style="color:#b8b3d6;font-size:12px;font-weight:normal">Intern Portal</span></td></tr>
+<tr><td style="background:#1e1b3a;padding:18px 24px;color:#ffffff;font-size:18px;font-weight:bold">Orvexa<span style="color:#2dd4bf">Path</span> <span style="color:#b8b3d6;font-size:12px;font-weight:normal">${esc(opts.label ?? "Intern Portal")}</span></td></tr>
 <tr><td style="padding:24px">
 <h1 style="margin:0 0 14px;font-size:20px;color:#1e1b3a">${esc(opts.heading)}</h1>
 ${rows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:14px">${rows}</table>` : ""}
 ${opts.body}
-${opts.button ? `<p style="margin:22px 0 4px"><a href="${esc(opts.button.href)}" style="display:inline-block;background:#0d9488;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 20px;border-radius:10px">${esc(opts.button.label)}</a></p>` : ""}
+${opts.button ? `<p style="margin:22px 0 4px"><a href="${esc(opts.button.href)}" style="display:inline-block;background:${opts.accent ?? "#0d9488"};color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 20px;border-radius:10px">${esc(opts.button.label)}</a></p>` : ""}
+${opts.after ?? ""}
 </td></tr>
 <tr><td style="padding:14px 24px;border-top:1px solid #eef2f1;color:#8a87a6;font-size:12px">${esc(opts.footer)}</td></tr>
 </table></td></tr></table></body></html>`;
@@ -88,9 +95,14 @@ const para = (s: string) =>
   s
     ? `<p style="margin:0 0 12px;font-size:14px;line-height:1.55;color:#3b3760;white-space:pre-line">${esc(s)}</p>`
     : "";
-const box = (label: string, s: string, tone: "teal" | "red" | "green") => {
+const box = (
+  label: string,
+  s: string,
+  tone: "teal" | "red" | "green" | "amber",
+) => {
   const c = {
     teal: ["#e6f6f2", "#115e59"],
+    amber: ["#fffbeb", "#92400e"],
     red: ["#fef2f2", "#991b1b"],
     green: ["#f0fdf4", "#166534"],
   }[tone];
@@ -100,7 +112,7 @@ const box = (label: string, s: string, tone: "teal" | "red" | "green") => {
 };
 
 export interface NotifyInput {
-  kind: "assigned" | "review" | "note" | "test" | "submitted";
+  kind: "assigned" | "review" | "note" | "link" | "test" | "submitted";
   to: string;
   internName?: string;
   mentorName?: string;
@@ -251,6 +263,34 @@ export function buildMail(n: NotifyInput, link: string) {
       .join("\n\n");
     return { subject: `For review: ${n.title} (${n.internName})`, html, text };
   }
+  if (n.kind === "link") {
+    const html = layout({
+      preheader: `New link: ${n.title || ""}`.slice(0, 90),
+      heading: `${from} shared a link`,
+      rows: [],
+      body:
+        para(hi) +
+        box(
+          n.title || "Link",
+          n.description || "Open Links in your portal to see it.",
+          "teal",
+        ),
+      button: { label: "Open Links", href: link },
+      footer,
+    });
+    return {
+      subject: `New link from ${from}: ${n.title || ""}`,
+      html,
+      text: [
+        hi,
+        `${from} shared a link: ${n.title || ""}`,
+        n.description,
+        `Open: ${link}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    };
+  }
   if (n.kind === "note") {
     const html = layout({
       preheader: (n.note || "").slice(0, 90),
@@ -281,4 +321,152 @@ export function buildMail(n: NotifyInput, link: string) {
     html,
     text: `Email from OrvexaPath works.\n\n${link}`,
   };
+}
+
+/** Monday email to you: the weekly report is filled in and waiting for review. */
+export function reportMail(r: {
+  week: number;
+  range: string;
+  meeting: string;
+  done: number;
+  planned: number;
+  blockers: number;
+  priorities: number;
+  link: string;
+}) {
+  const meet = fmtDate(r.meeting);
+  const subject = `Week ${r.week} report is ready to review`;
+  const html = layout({
+    preheader: `Filled in from your tasks for ${meet}. ${r.done} done, ${r.planned} planned, ${r.blockers} blockers.`,
+    heading: `Your Week ${r.week} report is ready`,
+    label: "Mentor Workspace",
+    accent: "#db2777",
+    rows: [
+      ["Week", `${r.week} · ${r.range}`],
+      ["Meeting", meet],
+      ["Done last week", String(r.done)],
+      ["Planned this week", String(r.planned)],
+      ["Priorities", String(r.priorities)],
+      ["Issues / blockers", String(r.blockers)],
+    ],
+    body: para(
+      "It was filled in from your tasks this morning. Check it, fill in the blanks (Action, manpower needs), then mark it checked before your meeting.",
+    ),
+    button: { label: "Review report", href: r.link },
+    footer: "Sent by OrvexaPath every Monday at 8:30 AM.",
+  });
+  const text = [
+    `Your Week ${r.week} report is ready (${r.range}).`,
+    `Meeting: ${meet}`,
+    `Done last week: ${r.done} · Planned: ${r.planned} · Priorities: ${r.priorities} · Blockers: ${r.blockers}`,
+    "",
+    `Review it: ${r.link}`,
+  ].join("\n");
+  return { subject, html, text };
+}
+
+export interface ReminderTask {
+  title: string;
+  project: string;
+  module: string;
+  due: string;
+  priority: string;
+  status: string;
+  /** Checklist items not done yet. */
+  left: string[];
+  checklist: string;
+  /** Your latest comment on the task. */
+  lastComment: string;
+  /** Days past the due date (0 = due today). */
+  late: number;
+  link: string;
+}
+
+/** Morning email to an intern: tasks due today, or tasks past their due date. */
+export function reminderMail(r: {
+  kind: "due" | "over";
+  name: string;
+  mentor: string;
+  tasks: ReminderTask[];
+}) {
+  const [t, ...more] = r.tasks;
+  const due = r.kind === "due";
+  const lateTxt = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+  const subject = due
+    ? `Due today: ${t.title}${more.length ? ` (+${more.length} more)` : ""}`
+    : `Overdue: ${t.title}${more.length ? ` (+${more.length} more)` : ""}`;
+  const heading = due
+    ? `${t.title} is due today`
+    : `${t.title} is ${lateTxt(t.late)} overdue`;
+  const chip = due
+    ? `<span style="display:inline-block;border-radius:99px;padding:3px 10px;font-size:11px;font-weight:bold;letter-spacing:.06em;background:#fef3c7;color:#92400e">DUE TODAY</span>`
+    : `<span style="display:inline-block;border-radius:99px;padding:3px 10px;font-size:11px;font-weight:bold;letter-spacing:.06em;background:#fee2e2;color:#991b1b">OVERDUE</span>`;
+  const intro = due
+    ? `Hi ${r.name}, this task is due today. When it's done, send it for review in your portal. If you need more time, ask for an extension before the day ends.`
+    : `Hi ${r.name}, this task is past its due date. Finish it and send it for review, or ask for an extension and tell ${r.mentor} what's holding it up.`;
+  const note = due
+    ? t.left.length
+      ? box(
+          "STILL TO DO ON THE CHECKLIST",
+          t.left.slice(0, 6).join(", "),
+          "amber",
+        )
+      : ""
+    : t.lastComment
+      ? box(`LAST COMMENT FROM ${r.mentor.toUpperCase()}`, t.lastComment, "red")
+      : box("OVERDUE", `Was due ${fmtDate(t.due)}.`, "red");
+  const others = more.length
+    ? `<div style="border:1px dashed #cfe9e3;border-radius:12px;padding:10px 14px;margin:0 0 12px;font-size:13px;line-height:1.6;color:#4b4769">${due ? "Also due today" : "Also overdue"}:<br>${more
+        .map(
+          (x) =>
+            `• <a href="${esc(x.link)}" style="color:#0d9488;font-weight:bold">${esc(x.title)}</a>${x.project ? ` (${esc(x.project)})` : ""}${due ? "" : ` · ${lateTxt(x.late)}`}`,
+        )
+        .join("<br>")}</div>`
+    : "";
+  const ext = `<p style="margin:10px 0 0;font-size:13px"><a href="${esc(t.link)}" style="color:#0d9488;font-weight:bold">Request extension</a></p>`;
+  const html = layout({
+    preheader: due
+      ? `Due today · ${t.title}${t.project ? ` (${t.project})` : ""}. Send it for review or ask for more time.`
+      : `Overdue by ${lateTxt(t.late)} · ${t.title}${t.project ? ` (${t.project})` : ""}.`,
+    heading,
+    rows: [
+      ["Project", t.project],
+      ["Module", t.module],
+      [
+        due ? "Due" : "Was due",
+        due
+          ? `Today, ${fmtDate(t.due)}`
+          : `${fmtDate(t.due)} (${lateTxt(t.late)} ago)`,
+      ],
+      ["Priority", t.priority],
+      [
+        "Status",
+        [t.status, t.checklist && `checklist ${t.checklist}`]
+          .filter(Boolean)
+          .join(" · "),
+      ],
+    ],
+    body:
+      chip.replace("<span", '<div style="margin:-6px 0 12px"><span') +
+      "</div>" +
+      para(intro) +
+      note +
+      others,
+    button: { label: "Open task", href: t.link },
+    footer: due
+      ? `Sent by OrvexaPath at 8:00 AM on the day a task is due. Questions? Ask ${r.mentor} in the task's comments.`
+      : "Sent the day after the due date, then every 3 days while it stays open. It stops when you send it for review, it's completed, or you ask for an extension.",
+    after: ext,
+  });
+  const text = [
+    heading,
+    "",
+    intro,
+    "",
+    ...r.tasks.map(
+      (x) =>
+        `- ${x.title}${x.project ? ` (${x.project})` : ""}: ${due ? "due today" : `${lateTxt(x.late)} overdue`} · ${x.link}`,
+    ),
+  ].join("\n");
+  return { subject, html, text };
 }

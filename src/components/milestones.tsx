@@ -1,41 +1,94 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import { MilestoneTimeline } from "@/components/milestoneTimeline";
 import { useData } from "@/components/providers/DataProvider";
+import { useRo } from "@/components/providers/ReadOnly";
 import { useUi } from "@/components/providers/UiProvider";
-import { FormActions, TaskRow, useTaskActions } from "@/components/tasks";
+import { TaskRow, useTaskActions } from "@/components/tasks";
 import {
-  Badge,
-  Bar,
-  Btn,
-  Card,
-  Empty,
-  Field,
-  inputCls,
-  SecHead,
-} from "@/components/ui";
-import { fmt, sortTasks, today, uid } from "@/lib/format";
+  fmt,
+  iso,
+  onProject,
+  shortName,
+  sortTasks,
+  today,
+  uid,
+} from "@/lib/format";
 import {
   currentVersion,
   daysFrom,
-  KIND_STYLE,
   milestonePct,
   projectMilestones,
   shiftDate,
-  STATUS_STYLE,
   versionGroups,
+  type MilestoneView,
   type VersionGroup,
 } from "@/lib/milestones";
-import { MILESTONE_KINDS, type Milestone, type Project } from "@/lib/types";
+import {
+  MILESTONE_KINDS,
+  type Milestone,
+  type Project,
+  type Task,
+} from "@/lib/types";
 
+/* ------------------------------ looks ------------------------------ */
+const KIND_BAR: Record<string, string> = {
+  Design: "bg-sky-400",
+  Development: "bg-emerald-400",
+  Testing: "bg-violet-500",
+  Enhancement: "bg-pink-400",
+  Release: "bg-[#1e1b3a]",
+};
+const KIND_DOT: Record<string, string> = {
+  Design: "text-sky-500",
+  Development: "text-emerald-500",
+  Testing: "text-violet-500",
+  Enhancement: "text-pink-500",
+  Release: "text-[#1e1b3a]",
+};
+const ST_CHIP: Record<string, string> = {
+  Completed: "bg-green-50 text-green-700",
+  "In Progress": "bg-violet-50 text-violet-700",
+  Upcoming: "bg-slate-100 text-slate-600",
+};
+const inp =
+  "w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-base focus:border-pink-400 focus:outline-none focus:ring-2 focus:ring-pink-100 sm:text-sm";
+const card = "min-w-0 rounded-2xl border border-[#efe9f3] bg-white";
+const D = (s: string) => new Date(s + "T00:00:00");
+const plus = (s: string, n: number) => {
+  const d = D(s);
+  d.setDate(d.getDate() + n);
+  return iso(d);
+};
+const diff = (a: string, b: string) => Math.round((+D(b) - +D(a)) / 864e5);
+const short = (s: string) =>
+  D(s).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+const range = (m: { start: string | null; end: string | null }) =>
+  m.start && m.end && m.start !== m.end
+    ? `${short(m.start)} – ${short(m.end)}`
+    : m.end || m.start
+      ? short((m.end || m.start)!)
+      : "No date";
+const mPct = (m: MilestoneView) =>
+  m.status === "Completed"
+    ? 100
+    : m.total
+      ? Math.round((m.done / m.total) * 100)
+      : 0;
+
+/* ------------------------------ section ------------------------------ */
 /** Project timeline on the project page, one version at a time. Status and progress come from the linked tasks. */
 export function MilestoneSection({ p }: { p: Project }) {
+  const ro = useRo();
   const { db, patch } = useData();
   const { openModal, closeModal, toast, confirm } = useUi();
   const { openTask } = useTaskActions();
   const [sel, setSel] = useState<string | null>(null);
   const [pickedVer, setPickedVer] = useState<string | null>(null);
+  const [scale, setScale] = useState<"day" | "week" | "month">("week");
+  const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
+  const [calM, setCalM] = useState(today().slice(0, 7));
   const all = projectMilestones(p, db.tasks);
   const groups = versionGroups(all);
   const cur = currentVersion(groups);
@@ -43,13 +96,12 @@ export function MilestoneSection({ p }: { p: Project }) {
     groups.find((g) => g.key === pickedVer) ?? cur;
   const ms = group?.items ?? [];
   const pct = milestonePct(ms);
-  const doneN = ms.filter((m) => m.status === "Completed").length;
   const raw = p.milestones ?? [];
   const versions = groups.map((g) => g.key).filter(Boolean);
   const save = (d: Partial<Project>) => patch("projects", p.id, d);
   const saveList = (list: Milestone[]) => save({ milestones: list });
+  const ptasks = db.tasks.filter((t) => t.projectId === p.id);
 
-  // Done versions after the last two go into a "Past versions" picker.
   const doneGroups = groups.filter((g) => g.done);
   const pastHidden = new Set(
     doneGroups.slice(0, Math.max(0, doneGroups.length - 2)).map((g) => g.key),
@@ -63,12 +115,23 @@ export function MilestoneSection({ p }: { p: Project }) {
     openModal(
       <MilestoneForm
         m={m}
+        view={m ? all.find((x) => x.id === m.id) : undefined}
         version={m ? (m.version ?? "") : (version ?? group?.key ?? "")}
         versions={versions}
-        taskCount={
-          m ? db.tasks.filter((t) => t.milestoneId === m.id).length : 0
-        }
+        tasks={ptasks}
         onCancel={closeModal}
+        onNewTask={
+          m
+            ? () => {
+                closeModal();
+                openTask(undefined, {
+                  projectId: p.id,
+                  milestoneId: m.id,
+                  dueDate: m.end,
+                });
+              }
+            : undefined
+        }
         onDelete={
           m
             ? async () => {
@@ -93,36 +156,50 @@ export function MilestoneSection({ p }: { p: Project }) {
               }
             : undefined
         }
-        onSave={async (d) => {
+        onSave={async (d, links) => {
+          const id = m?.id ?? uid();
           await saveList(
             m
               ? raw.map((x) => (x.id === m.id ? { ...x, ...d } : x))
-              : [...raw, { id: uid(), ...d }],
+              : [...raw, { id, ...d }],
           );
+          for (const t of ptasks) {
+            const want = links.includes(t.id);
+            if (want && t.milestoneId !== id)
+              await patch("tasks", t.id, { milestoneId: id });
+            if (!want && t.milestoneId === id)
+              await patch("tasks", t.id, { milestoneId: null });
+          }
           setPickedVer(d.version ?? "");
           closeModal();
           toast(m ? "Saved" : "Milestone added");
         }}
       />,
-      { title: m ? "Edit milestone" : "New milestone" },
+      { title: m ? "Edit Milestone" : "Add Milestone", wide: true },
     );
 
   const openVersion = () =>
     openModal(
       <VersionForm
         groups={groups}
+        projectName={p.name}
         onCancel={closeModal}
-        onSave={async ({ version, start, copyFrom }) => {
+        onSave={async ({ version, start, copyFrom, pick, askLive }) => {
+          if (!askLive)
+            await save({
+              liveAskSkipped: [...(p.liveAskSkipped ?? []), version],
+            });
           const src = groups.find((g) => g.key === copyFrom);
-          if (src && src.items.length) {
-            const base = src.items
+          const items = src ? src.items.filter((x) => pick.includes(x.id)) : [];
+          if (items.length) {
+            const base = items
               .map((x) => x.start || x.end || "")
               .filter(Boolean)
               .sort()[0];
             const shift = base && start ? daysFrom(base, start) : 0;
-            const copies: Milestone[] = src.items.map((x) => ({
+            const copies: Milestone[] = items.map((x) => ({
               id: uid(),
-              title: src.key ? x.title.split(src.key).join(version) : x.title,
+              title: src!.key ? x.title.split(src!.key).join(version) : x.title,
               kind: x.kind,
               start: shiftDate(x.start, shift),
               end: shiftDate(x.end, shift),
@@ -142,7 +219,7 @@ export function MilestoneSection({ p }: { p: Project }) {
           }
         }}
       />,
-      { title: "New version" },
+      { title: "New version", wide: true },
     );
 
   const picked = ms.find((m) => m.id === sel);
@@ -150,12 +227,8 @@ export function MilestoneSection({ p }: { p: Project }) {
     ? db.tasks.filter((t) => t.milestoneId === picked.id).sort(sortTasks)
     : [];
   const unlinked = all.length
-    ? db.tasks.filter(
-        (t) =>
-          t.projectId === p.id && !t.milestoneId && t.status !== "Complete",
-      ).length
+    ? ptasks.filter((t) => !t.milestoneId && t.status !== "Complete").length
     : 0;
-  // "Ver.1.1.4", "v1.1.4" and "1.1.4" count as the same version; the update keeps your prefix style.
   const bare = (v: string) => v.trim().replace(/^v(er)?\.?\s*/i, "");
   const prefix = (p.versionLive.match(/^\s*v(er)?\.?\s*/i) ?? [""])[0].trim();
   const liveFor = (v: string) =>
@@ -167,147 +240,534 @@ export function MilestoneSection({ p }: { p: Project }) {
     bare(p.versionLive) !== bare(group.key) &&
     !(p.liveAskSkipped ?? []).includes(group.key);
 
+  // version numbers
+  const t0 = today();
+  const dates = ms.flatMap((m) => [m.start, m.end]).filter(Boolean) as string[];
+  const vFrom = dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : t0;
+  const vTo = dates.length
+    ? dates.reduce((a, b) => (a > b ? a : b))
+    : plus(t0, 14);
+  const vTasks = ptasks.filter((t) => ms.some((m) => m.id === t.milestoneId));
+  const vDone = vTasks.filter((t) => t.status === "Complete").length;
+  const nDone = ms.filter((m) => m.status === "Completed").length;
+  const nProg = ms.filter((m) => m.status === "In Progress").length;
+  const left = diff(t0, vTo);
+
+  // gantt columns
+  const unit = scale === "day" ? 1 : scale === "week" ? 7 : 30;
+  let g0 = vFrom;
+  if (scale === "week") g0 = plus(vFrom, -((D(vFrom).getDay() + 6) % 7));
+  if (scale === "month") g0 = vFrom.slice(0, 8) + "01";
+  const cols: { label: string; from: string }[] = [];
+  for (let d = g0, k = 0; d <= vTo && k < 60; k++) {
+    cols.push({
+      label:
+        scale === "month"
+          ? D(d).toLocaleDateString("en-GB", { month: "short" })
+          : short(d),
+      from: d,
+    });
+    d =
+      scale === "month"
+        ? iso(new Date(D(d).getFullYear(), D(d).getMonth() + 1, 1))
+        : plus(d, unit);
+  }
+  const gEnd =
+    scale === "month"
+      ? iso(
+          new Date(
+            D(cols[cols.length - 1].from).getFullYear(),
+            D(cols[cols.length - 1].from).getMonth() + 1,
+            1,
+          ),
+        )
+      : plus(cols[cols.length - 1].from, unit);
+  const span = Math.max(1, diff(g0, gEnd));
+  const pos = (d: string) =>
+    Math.max(0, Math.min(100, (diff(g0, d) / span) * 100));
+  const bar = (a: string, b: string) => ({
+    left: `${pos(a)}%`,
+    width: `${Math.max(1.5, pos(plus(b, 1)) - pos(a))}%`,
+  });
+  const todayIn = t0 >= g0 && t0 < gEnd;
+
+  // calendar
+  const cFirst = `${calM}-01`;
+  const cStart = plus(cFirst, -((D(cFirst).getDay() + 6) % 7));
+  const cells: string[] = [];
+  for (let k = 0; k < 42; k++) cells.push(plus(cStart, k));
+  const marks = new Map<string, string>();
+  for (const m of ms)
+    if (m.end || m.start) marks.set((m.end || m.start)!, "bg-purple-500");
+  for (const t of ptasks)
+    if (t.dueDate && t.status !== "Complete" && !marks.has(t.dueDate))
+      marks.set(t.dueDate, "bg-pink-400");
+  const events = db.events
+    .filter((e) => e.projectId === p.id && e.date >= t0)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 3);
+  const upMs = ms
+    .filter(
+      (m) =>
+        m.status !== "Completed" &&
+        (m.end || m.start) &&
+        (m.end || m.start)! >= t0,
+    )
+    .slice(0, 3 - Math.min(3, events.length));
+  const team = db.interns.filter(
+    (i) => onProject(i, p.id) && i.status !== "Completed",
+  );
+
+  const verRange = dates.length
+    ? `${short(vFrom)} – ${short(vTo)} ${vTo.slice(0, 4)}`
+    : "No dates yet";
+
   return (
-    <section>
-      <SecHead
-        icon="calendar"
-        title="Project Timeline"
-        right={
-          <div className="flex flex-wrap gap-2">
-            <Btn variant="outline" onClick={openVersion}>
-              + New version
-            </Btn>
-            <Btn variant="outline" onClick={() => openM()}>
-              + Milestone
-            </Btn>
-          </div>
-        }
-      />
-      <Card>
-        {all.length && group ? (
-          <div className="space-y-4">
-            <div
-              className="flex flex-wrap items-center gap-2"
-              role="tablist"
-              aria-label="Versions"
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl font-semibold">Project Timeline</h2>
+          <p className="text-sm text-[#4b4769]">
+            Milestones grouped by version. Pick a version to see its roadmap.
+            Status and progress come from the linked tasks.
+          </p>
+        </div>
+        <div
+          role="group"
+          aria-label="Scale"
+          className="inline-flex rounded-xl border border-[#e7e1ee] bg-white p-[3px]"
+        >
+          {(
+            [
+              ["day", "Day"],
+              ["week", "Week"],
+              ["month", "Month"],
+            ] as const
+          ).map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={scale === k}
+              onClick={() => setScale(k)}
+              className={`min-h-[36px] rounded-[9px] px-3.5 text-sm ${scale === k ? "bg-pink-600 font-semibold text-white" : "text-slate-700"}`}
             >
-              {tabs.map((g) => {
-                const on = g.key === group.key;
-                return (
-                  <button
-                    key={g.key || "none"}
-                    role="tab"
-                    aria-selected={on}
-                    onClick={() => {
-                      setPickedVer(g.key);
-                      setSel(null);
-                    }}
-                    className={`min-h-[38px] rounded-full px-3.5 text-sm font-medium ${on ? "bg-[#1e1b3a] text-white" : g.done ? "bg-green-50 text-green-800 ring-1 ring-green-200 hover:bg-green-100" : "bg-white text-slate-700 ring-1 ring-[#ece6f0] hover:bg-pink-50"}`}
+              {l}
+            </button>
+          ))}
+        </div>
+        <span className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[#e7e1ee] bg-white px-3 text-sm">
+          📅 {verRange}
+        </span>
+      </div>
+
+      <div className={`${card} flex flex-wrap items-center gap-2 p-2`}>
+        <span className="px-2 text-[13px] font-semibold text-slate-500">
+          Version
+        </span>
+        <div
+          role="tablist"
+          aria-label="Versions"
+          className="flex flex-wrap gap-1.5"
+        >
+          {tabs.map((g) => {
+            const on = g.key === group?.key;
+            return (
+              <button
+                key={g.key || "none"}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => {
+                  setPickedVer(g.key);
+                  setSel(null);
+                }}
+                className={`flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-sm font-medium ${on ? "bg-pink-600 text-white" : g.done ? "border border-green-200 bg-green-50 text-green-800" : "border border-[#e7e1ee] bg-white"}`}
+              >
+                {g.done && "✓ "}
+                {g.label}
+                {g === cur && !g.done && (
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] font-bold ${on ? "bg-white/25" : "bg-pink-100 text-pink-700"}`}
                   >
-                    {g.done && "✓ "}
-                    {g.label}
-                    {g === cur && !g.done && (
-                      <span
-                        className={`ml-1.5 rounded-full px-1.5 text-[10px] font-semibold ${on ? "bg-pink-500 text-white" : "bg-pink-100 text-pink-700"}`}
-                      >
-                        current
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-              {past.length > 0 && (
-                <select
-                  aria-label="Past versions"
-                  value=""
-                  onChange={(e) => {
-                    setPickedVer(e.target.value);
-                    setSel(null);
-                  }}
-                  className="min-h-[38px] rounded-full border border-[#ece6f0] bg-white px-3 text-sm text-slate-600"
-                >
-                  <option value="">Past versions ({past.length})</option>
-                  {past.map((g) => (
-                    <option key={g.key || "none"} value={g.key}>
-                      ✓ {g.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            {askLive && (
-              <div className="flex flex-wrap items-center gap-3 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-900 ring-1 ring-green-200">
-                <span className="min-w-0 flex-1">
-                  <b>{group.label}</b> is released. Update the project&apos;s
-                  Live version from{" "}
-                  <code className="font-mono">{p.versionLive || "—"}</code> to{" "}
-                  <code className="font-mono font-semibold">
-                    {liveFor(group.key)}
-                  </code>
-                  ?
-                </span>
-                <Btn
-                  onClick={async () => {
-                    await save({ versionLive: liveFor(group.key) });
-                    toast(`Live version is now ${liveFor(group.key)}`);
-                  }}
-                >
-                  Update Live version
-                </Btn>
-                <Btn
-                  variant="ghost"
-                  onClick={() =>
-                    save({
-                      liveAskSkipped: [...(p.liveAskSkipped ?? []), group.key],
-                    })
-                  }
-                >
-                  Not now
-                </Btn>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <p className="text-sm text-slate-500">
-                {group.done ? (
-                  <>
-                    All milestones of <b>{group.label}</b> are completed.
-                  </>
-                ) : (
-                  "Status and progress update by themselves from the tasks linked to each milestone."
+                    Current
+                  </span>
                 )}
-              </p>
-              <div className="min-w-[200px]">
-                <p className="text-xs text-slate-500">
-                  {group.key ? `${group.label} progress` : "Timeline progress"}
-                </p>
-                <p className="text-2xl font-bold">{pct}%</p>
-                <Bar
-                  pct={pct}
-                  cls={group.done ? "bg-green-600" : "bg-pink-500"}
-                />
-                <p className="mt-1 text-xs text-slate-500">
-                  {doneN} of {ms.length} milestones completed
-                </p>
+                {g.released && (
+                  <span
+                    className={`rounded-full px-1.5 text-[10px] font-bold ${on ? "bg-white/25" : "bg-green-100 text-green-700"}`}
+                  >
+                    Live
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {past.length > 0 && (
+          <select
+            aria-label="Past versions"
+            value=""
+            onChange={(e) => {
+              setPickedVer(e.target.value);
+              setSel(null);
+            }}
+            className="min-h-[38px] rounded-full border border-[#e7e1ee] bg-white px-3 text-sm text-slate-600"
+          >
+            <option value="">Past versions ({past.length})</option>
+            {past.map((g) => (
+              <option key={g.key || "none"} value={g.key}>
+                ✓ {g.label}
+              </option>
+            ))}
+          </select>
+        )}
+        <span className="flex-1" />
+        {!ro.on && (
+          <button
+            type="button"
+            onClick={openVersion}
+            className="min-h-[38px] rounded-xl border border-pink-300 px-3 text-sm font-semibold text-pink-700 hover:bg-pink-50"
+          >
+            + New version
+          </button>
+        )}
+      </div>
+
+      {askLive && group && !ro.on && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-900 ring-1 ring-green-200">
+          <span className="min-w-0 flex-1">
+            <b>{group.label}</b> is released. Update the project&apos;s Live
+            version from{" "}
+            <code className="font-mono">{p.versionLive || "—"}</code> to{" "}
+            <code className="font-mono font-semibold">
+              {liveFor(group.key)}
+            </code>
+            ?
+          </span>
+          <button
+            type="button"
+            onClick={async () => {
+              await save({ versionLive: liveFor(group.key) });
+              toast(`Live version is now ${liveFor(group.key)}`);
+            }}
+            className="min-h-[40px] rounded-xl bg-green-600 px-4 font-semibold text-white"
+          >
+            Update Live version
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              save({ liveAskSkipped: [...(p.liveAskSkipped ?? []), group.key] })
+            }
+            className="min-h-[40px] rounded-xl px-3 font-medium hover:bg-green-100"
+          >
+            Not now
+          </button>
+        </div>
+      )}
+
+      {all.length && group ? (
+        <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_290px]">
+          <div className="min-w-0 space-y-4">
+            <div
+              className={`${card} flex flex-wrap items-center gap-x-8 gap-y-3 p-4`}
+            >
+              <div className="flex items-center gap-3">
+                <div className="relative h-14 w-14">
+                  <svg
+                    viewBox="0 0 36 36"
+                    className="h-14 w-14 -rotate-90"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="15.9"
+                      fill="none"
+                      stroke="#f1eef5"
+                      strokeWidth="4"
+                    />
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="15.9"
+                      fill="none"
+                      stroke={group.done ? "#16a34a" : "#ec4899"}
+                      strokeWidth="4"
+                      strokeDasharray={`${pct} 100`}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <b className="absolute inset-0 flex items-center justify-center text-xs">
+                    {pct}%
+                  </b>
+                </div>
+                <div>
+                  <b className="block">
+                    {group.key
+                      ? `${group.label} progress`
+                      : "Timeline progress"}
+                  </b>
+                  <span className="text-[13px] text-slate-500">
+                    {vDone} of {vTasks.length} tasks done
+                  </span>
+                </div>
+              </div>
+              {(
+                [
+                  [ms.length, "Milestones", ""],
+                  [nDone, "Completed", "text-green-600"],
+                  [nProg, "In Progress", "text-violet-600"],
+                  [ms.length - nDone - nProg, "Upcoming", "text-slate-500"],
+                ] as const
+              ).map(([n, l, c]) => (
+                <div key={l}>
+                  <b className={`block text-2xl ${c}`}>{n}</b>
+                  <span className="text-[13px] text-slate-500">{l}</span>
+                </div>
+              ))}
+              <div>
+                <b className="block text-2xl">
+                  {group.done ? "✓" : left >= 0 ? left : -left}
+                </b>
+                <span className="text-[13px] text-slate-500">
+                  {group.done
+                    ? "All done"
+                    : left >= 0
+                      ? `days left · ${short(vTo)}`
+                      : "days late"}
+                </span>
               </div>
             </div>
 
-            <MilestoneTimeline
-              items={ms}
-              selected={sel}
-              onSelect={(id) => setSel((s) => (s === id ? null : id))}
-            />
+            <div className="grid items-start gap-4 lg:grid-cols-[270px_minmax(0,1fr)]">
+              <section className={`${card} p-4`}>
+                <div className="mb-1 flex items-center justify-between">
+                  <h3 className="font-semibold">Milestones ({ms.length})</h3>
+                  {!ro.on && (
+                    <button
+                      type="button"
+                      onClick={() => openM()}
+                      className="min-h-[34px] rounded-lg px-2 text-[13px] font-semibold text-pink-600 hover:bg-pink-50"
+                    >
+                      + Add Milestone
+                    </button>
+                  )}
+                </div>
+                {ms.map((m) => {
+                  const pc = mPct(m);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setSel(sel === m.id ? null : m.id)}
+                      className={`flex w-full gap-2.5 border-t border-[#f3eff6] py-2.5 text-left first:border-0 ${sel === m.id ? "bg-pink-50/60" : "hover:bg-slate-50/60"}`}
+                    >
+                      <span
+                        className={`mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full text-[10px] font-bold ${m.status === "Completed" ? "bg-green-500 text-white" : m.status === "In Progress" ? "border-[3px] border-violet-500" : "border-2 border-slate-300"}`}
+                      >
+                        {m.status === "Completed" ? "✓" : ""}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-start justify-between gap-1">
+                          <b className="text-sm leading-snug">{m.title}</b>
+                          <span
+                            className={`flex-none rounded-full px-2 py-0.5 text-[10px] font-semibold ${m.overdue ? "bg-red-50 text-red-700" : ST_CHIP[m.status]}`}
+                          >
+                            {m.overdue ? "Overdue" : m.status}
+                          </span>
+                        </span>
+                        <span className="block text-xs text-slate-500">
+                          {m.kind}
+                        </span>
+                        <span className="mt-0.5 flex justify-between text-xs">
+                          <span>📅 {range(m)}</span>
+                          <b>{pc}%</b>
+                        </span>
+                        <span className="mt-1 block h-1 rounded-full bg-slate-100">
+                          <span
+                            className={`block h-1 rounded-full ${KIND_BAR[m.kind] ?? "bg-pink-400"}`}
+                            style={{ width: `${pc}%` }}
+                          />
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </section>
+
+              <section className={`${card} p-4`}>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold">Project Timeline (Gantt)</h3>
+                  <span className="flex flex-wrap gap-3 text-xs text-slate-600">
+                    {MILESTONE_KINDS.filter((k) =>
+                      ms.some((m) => m.kind === k),
+                    ).map((k) => (
+                      <span key={k}>
+                        <span className={KIND_DOT[k]}>●</span> {k}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <div
+                    style={{
+                      minWidth: Math.max(
+                        520,
+                        200 + cols.length * (scale === "day" ? 34 : 70),
+                      ),
+                    }}
+                  >
+                    <div
+                      className="grid border-b border-slate-200 pb-1 text-[11px] font-semibold text-slate-500"
+                      style={{
+                        gridTemplateColumns: `180px repeat(${cols.length}, minmax(0,1fr))`,
+                      }}
+                    >
+                      <span>Milestone / Task</span>
+                      {cols.map((c) => (
+                        <span key={c.from} className="truncate text-center">
+                          {c.label}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="relative">
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 right-0 grid"
+                        style={{
+                          left: 180,
+                          gridTemplateColumns: `repeat(${cols.length}, minmax(0,1fr))`,
+                        }}
+                      >
+                        {cols.map((c) => (
+                          <span
+                            key={c.from}
+                            className="border-l border-[#f1edf6]"
+                          />
+                        ))}
+                      </div>
+                      {todayIn && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 right-0"
+                          style={{ left: 180 }}
+                        >
+                          <div
+                            className="absolute inset-y-0 w-0.5 bg-pink-500"
+                            style={{ left: `${pos(t0)}%` }}
+                          >
+                            <span className="absolute -top-0.5 left-1 whitespace-nowrap rounded bg-pink-500 px-1 text-[9px] font-bold text-white">
+                              Today
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                      {ms.map((m) => {
+                        const kids = ptasks.filter(
+                          (t) => t.milestoneId === m.id,
+                        );
+                        const opened = !!openRows[m.id];
+                        const a = m.start || m.end,
+                          b = m.end || m.start;
+                        return (
+                          <div key={m.id}>
+                            <div
+                              className="grid min-h-[38px] items-center border-b border-[#f6f3f9]"
+                              style={{
+                                gridTemplateColumns: "180px minmax(0,1fr)",
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenRows({ ...openRows, [m.id]: !opened })
+                                }
+                                disabled={!kids.length}
+                                aria-expanded={opened}
+                                className="flex min-w-0 items-center gap-1 pr-2 text-left text-[13px] font-semibold"
+                              >
+                                <span className="w-3 text-slate-400">
+                                  {kids.length ? (opened ? "▾" : "▸") : ""}
+                                </span>
+                                <span className={KIND_DOT[m.kind]}>◆</span>
+                                <span className="truncate">{m.title}</span>
+                              </button>
+                              <div className="relative h-6">
+                                {a && b && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSel(m.id)}
+                                    title={`${m.title} · ${range(m)}`}
+                                    className={`absolute top-0 flex h-6 items-center overflow-hidden rounded-md px-1.5 text-[10px] font-bold text-white ${KIND_BAR[m.kind] ?? "bg-pink-400"} ${m.status === "Completed" ? "opacity-70" : ""}`}
+                                    style={bar(a, b)}
+                                  >
+                                    {mPct(m)}%
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {opened &&
+                              kids.map((t) => {
+                                const s =
+                                  (t.startedAt || t.createdAt || "").slice(
+                                    0,
+                                    10,
+                                  ) || t.dueDate;
+                                const e =
+                                  t.dueDate ||
+                                  (t.completedAt || "").slice(0, 10) ||
+                                  s;
+                                return (
+                                  <div
+                                    key={t.id}
+                                    className="grid min-h-[32px] items-center border-b border-[#f9f7fb]"
+                                    style={{
+                                      gridTemplateColumns:
+                                        "180px minmax(0,1fr)",
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => openTask(t)}
+                                      className="truncate pl-7 pr-2 text-left text-xs text-slate-600 hover:underline"
+                                    >
+                                      {t.title}
+                                    </button>
+                                    <div className="relative h-4">
+                                      {s && e && (
+                                        <span
+                                          className={`absolute top-0 h-4 rounded ${t.status === "Complete" ? "bg-green-300" : "bg-pink-200"}`}
+                                          style={bar(s < e ? s : e, e)}
+                                          title={`${t.title} · ${t.status}`}
+                                        />
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <p className="mt-2 text-xs text-slate-400">
+                  Click ▸ to show a milestone&apos;s tasks. Click a bar to open
+                  the milestone.
+                </p>
+              </section>
+            </div>
 
             {picked ? (
-              <div className="rounded-xl border border-pink-100 bg-pink-50/40 p-3">
+              <section className="rounded-2xl border border-pink-100 bg-pink-50/40 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-semibold">{picked.title}</p>
                     <p className="text-xs text-slate-500">
                       {picked.kind} · {picked.status}
                       {picked.doneOn ? ` on ${fmt(picked.doneOn)}` : ""}
-                      {picked.manual ? " (set by hand)" : ""}
+                      {picked.manual ? " (set by hand)" : ""} · {range(picked)}
                     </p>
                     {picked.notes && (
                       <p className="mt-1 whitespace-pre-line text-sm text-slate-600">
@@ -315,26 +775,32 @@ export function MilestoneSection({ p }: { p: Project }) {
                       </p>
                     )}
                   </div>
-                  <div className="flex gap-2">
-                    <Btn
-                      variant="outline"
-                      onClick={() =>
-                        openTask(undefined, {
-                          projectId: p.id,
-                          milestoneId: picked.id,
-                          dueDate: picked.end,
-                        })
-                      }
-                    >
-                      + Task here
-                    </Btn>
-                    <Btn
-                      variant="outline"
-                      onClick={() => openM(raw.find((x) => x.id === picked.id))}
-                    >
-                      Edit
-                    </Btn>
-                  </div>
+                  {!ro.on && (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openTask(undefined, {
+                            projectId: p.id,
+                            milestoneId: picked.id,
+                            dueDate: picked.end,
+                          })
+                        }
+                        className="min-h-[40px] rounded-xl border border-pink-300 bg-white px-3 text-sm font-semibold text-pink-700"
+                      >
+                        + Task here
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openM(raw.find((x) => x.id === picked.id))
+                        }
+                        className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {pickedTasks.length ? (
                   <ul className="mt-2 divide-y divide-slate-100 rounded-lg bg-white px-2">
@@ -344,11 +810,10 @@ export function MilestoneSection({ p }: { p: Project }) {
                   </ul>
                 ) : (
                   <p className="mt-2 text-sm text-slate-500">
-                    No tasks linked yet. Add one here, or pick this milestone
-                    when you create or edit a task.
+                    No tasks linked yet. Use + Task here, or link tasks in Edit.
                   </p>
                 )}
-              </div>
+              </section>
             ) : (
               <p className="text-xs text-slate-400">
                 Click a milestone to see its tasks.
@@ -357,107 +822,300 @@ export function MilestoneSection({ p }: { p: Project }) {
                   : ""}
               </p>
             )}
+          </div>
 
-            <details className="group rounded-xl border border-slate-100">
-              <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-slate-700 hover:bg-pink-50/50 [&::-webkit-details-marker]:hidden">
-                <svg
-                  viewBox="0 0 24 24"
-                  className="h-4 w-4 flex-none text-slate-400 transition group-open:rotate-90"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  aria-hidden="true"
-                >
-                  <path d="m9 6 6 6-6 6" />
-                </svg>
-                <span className="flex-1">
-                  All milestones{group.key ? ` in ${group.label}` : ""} (
-                  {ms.length})
-                </span>
-                <span className="text-xs font-normal text-slate-500">
-                  {doneN} done
-                  {ms.some((m) => m.overdue)
-                    ? ` · ${ms.filter((m) => m.overdue).length} overdue`
-                    : ""}
-                </span>
-              </summary>
-              <ul className="divide-y divide-slate-100 border-t border-slate-100 px-3">
-                {ms.map((m) => (
-                  <li
-                    key={m.id}
-                    className="flex flex-wrap items-center gap-3 py-2.5"
+          <aside className="grid gap-4 md:grid-cols-3 2xl:grid-cols-1">
+            <section className={`${card} p-4`}>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="font-semibold">Calendar</h3>
+                <span className="flex items-center gap-1 text-[13px] font-semibold">
+                  <button
+                    type="button"
+                    aria-label="Previous month"
+                    onClick={() =>
+                      setCalM(
+                        iso(
+                          new Date(+calM.slice(0, 4), +calM.slice(5, 7) - 2, 1),
+                        ).slice(0, 7),
+                      )
+                    }
+                    className="h-7 w-7 rounded hover:bg-slate-100"
                   >
-                    <span
-                      className={`h-2.5 w-2.5 flex-none rounded-full ${KIND_STYLE[m.kind].dot}`}
-                      aria-hidden="true"
-                    />
-                    <button
-                      onClick={() => setSel(m.id)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <span className="block font-medium hover:underline">
-                        {m.title}
-                      </span>
-                      <span className="block text-xs text-slate-500">
-                        {m.kind} ·{" "}
-                        {m.start && m.end && m.start !== m.end
-                          ? `${fmt(m.start)} – ${fmt(m.end)}`
-                          : fmt(m.end || m.start) || "No date"}
-                        {m.total ? ` · ${m.done}/${m.total} tasks` : ""}
-                      </span>
-                    </button>
-                    <Badge className={STATUS_STYLE[m.status]}>{m.status}</Badge>
-                    {m.overdue && (
-                      <span className="text-xs font-semibold text-red-600">
-                        Overdue
-                      </span>
+                    ‹
+                  </button>
+                  {D(cFirst).toLocaleDateString("en-GB", {
+                    month: "long",
+                    year: "numeric",
+                  })}
+                  <button
+                    type="button"
+                    aria-label="Next month"
+                    onClick={() =>
+                      setCalM(
+                        iso(
+                          new Date(+calM.slice(0, 4), +calM.slice(5, 7), 1),
+                        ).slice(0, 7),
+                      )
+                    }
+                    className="h-7 w-7 rounded hover:bg-slate-100"
+                  >
+                    ›
+                  </button>
+                </span>
+              </div>
+              <div className="grid grid-cols-7 gap-y-0.5 text-center text-xs">
+                {["M", "T", "W", "T", "F", "S", "S"].map((w, k) => (
+                  <span key={k} className="py-1 font-semibold text-slate-500">
+                    {w}
+                  </span>
+                ))}
+                {cells.map((d) => (
+                  <span
+                    key={d}
+                    className={`relative mx-auto flex h-8 w-8 items-center justify-center rounded-full ${d === t0 ? "bg-pink-600 font-bold text-white" : d.slice(0, 7) === calM ? "" : "text-slate-300"}`}
+                  >
+                    {+d.slice(8)}
+                    {marks.has(d) && (
+                      <span
+                        className={`absolute bottom-0.5 h-1 w-1 rounded-full ${d === t0 ? "bg-white" : marks.get(d)}`}
+                      />
                     )}
-                    <Btn
-                      variant="ghost"
-                      onClick={() => openM(raw.find((x) => x.id === m.id))}
-                    >
-                      Edit
-                    </Btn>
+                  </span>
+                ))}
+              </div>
+              <p className="mt-2 flex gap-3 text-[11px] text-slate-500">
+                <span>
+                  <span className="text-purple-500">●</span> Milestone
+                </span>
+                <span>
+                  <span className="text-pink-400">●</span> Task due
+                </span>
+              </p>
+            </section>
+            <section className={`${card} p-4`}>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="font-semibold">Upcoming</h3>
+                <Link
+                  href={`${ro.base}/calendar`}
+                  className="text-[13px] font-semibold text-pink-600 hover:underline"
+                >
+                  View all →
+                </Link>
+              </div>
+              {events.length || upMs.length ? (
+                <ul className="space-y-2">
+                  {events.map((e) => (
+                    <li key={e.id} className="flex items-center gap-2.5">
+                      <span className="w-10 flex-none rounded-lg bg-pink-50 py-1 text-center leading-tight text-pink-700">
+                        <b className="block text-sm">{+e.date.slice(8)}</b>
+                        <span className="text-[9px] font-bold uppercase">
+                          {D(e.date).toLocaleDateString("en-GB", {
+                            month: "short",
+                          })}
+                        </span>
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <b className="block truncate text-[13px]">{e.title}</b>
+                        <span className="text-[11px] text-slate-500">
+                          {[e.type, e.time].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                  {upMs.map((m) => (
+                    <li key={m.id} className="flex items-center gap-2.5">
+                      <span className="w-10 flex-none rounded-lg bg-purple-50 py-1 text-center leading-tight text-purple-700">
+                        <b className="block text-sm">
+                          {+(m.end || m.start)!.slice(8)}
+                        </b>
+                        <span className="text-[9px] font-bold uppercase">
+                          {D((m.end || m.start)!).toLocaleDateString("en-GB", {
+                            month: "short",
+                          })}
+                        </span>
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <b className="block truncate text-[13px]">{m.title}</b>
+                        <span className="text-[11px] text-slate-500">
+                          {m.kind} milestone
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-slate-500">Nothing coming up.</p>
+              )}
+            </section>
+            <section className={`${card} p-4`}>
+              <h3 className="mb-2 font-semibold">
+                Project Team ({team.length + 1})
+              </h3>
+              <ul className="space-y-2">
+                <li className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1e1b3a] text-xs font-bold text-white">
+                    {(db.profile[0]?.name || "You").charAt(0)}
+                  </span>
+                  <span className="flex-1 text-sm">
+                    <b className="block">{db.profile[0]?.name || "You"}</b>
+                    <span className="text-xs text-slate-500">
+                      {p.role === "PIC" ? "Project Owner" : "Developer"}
+                    </span>
+                  </span>
+                  <span className="rounded-md bg-pink-50 px-2 py-0.5 text-[11px] font-semibold text-pink-700">
+                    Mentor
+                  </span>
+                </li>
+                {team.map((i) => (
+                  <li key={i.id} className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-600 text-xs font-bold text-white">
+                      {shortName(i).charAt(0)}
+                    </span>
+                    <span className="flex-1 text-sm">
+                      <b className="block">{shortName(i)}</b>
+                      <span className="text-xs text-slate-500">
+                        {i.role || "Intern"}
+                      </span>
+                    </span>
+                    <span className="rounded-md bg-green-50 px-2 py-0.5 text-[11px] font-semibold text-green-700">
+                      Active
+                    </span>
                   </li>
                 ))}
               </ul>
-            </details>
-          </div>
-        ) : (
-          <Empty>
-            No milestones yet. Click &quot;+ New version&quot; to start one
-            (e.g. 2.7.6), then add its stages: design, development, testing,
-            release.
-          </Empty>
-        )}
-      </Card>
-    </section>
+            </section>
+          </aside>
+        </div>
+      ) : (
+        <section className={`${card} p-8 text-center text-sm text-slate-500`}>
+          No milestones yet. Click <b>+ New version</b> to start one (e.g.
+          2.7.6), then add its stages: design, development, testing, release.
+        </section>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------ forms ------------------------------ */
+function Chips<T extends string>({
+  value,
+  onChange,
+  items,
+  cls,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  items: readonly T[];
+  cls?: (v: T) => string;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {items.map((v) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={value === v}
+          onClick={() => onChange(v)}
+          className={`flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium ${value === v ? "border-pink-300 bg-pink-50 text-pink-700" : "border-slate-200 bg-white"}`}
+        >
+          {cls && <span className={`h-2 w-2 rounded-full ${cls(v)}`} />}
+          {v}
+        </button>
+      ))}
+    </div>
+  );
+}
+function Foot({
+  busy,
+  onCancel,
+  onDelete,
+  label,
+}: {
+  busy: boolean;
+  onCancel: () => void;
+  onDelete?: () => void;
+  label: string;
+}) {
+  return (
+    <div className="flex items-center gap-2 border-t border-slate-100 pt-3">
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          className="min-h-[44px] rounded-xl px-2 text-sm font-semibold text-red-600 hover:bg-red-50"
+        >
+          Delete
+        </button>
+      )}
+      <span className="flex-1" />
+      <button
+        type="button"
+        onClick={onCancel}
+        className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold"
+      >
+        Cancel
+      </button>
+      <button
+        type="submit"
+        disabled={busy}
+        className="min-h-[44px] rounded-xl bg-pink-600 px-5 text-sm font-semibold text-white disabled:opacity-60"
+      >
+        {busy ? "Saving…" : label}
+      </button>
+    </div>
   );
 }
 
 function VersionForm({
   groups,
+  projectName,
   onSave,
   onCancel,
 }: {
   groups: VersionGroup[];
+  projectName: string;
   onSave: (d: {
     version: string;
     start: string;
     copyFrom: string;
+    pick: string[];
+    askLive: boolean;
   }) => Promise<void>;
   onCancel: () => void;
 }) {
   const named = groups.filter((g) => g.items.length);
   const last = named[named.length - 1];
+  const recent = named.slice(-2).reverse();
   const [version, setVersion] = useState("");
   const [start, setStart] = useState(today());
   const [copyFrom, setCopyFrom] = useState(last ? last.key || "__none" : "");
+  const [off, setOff] = useState<Record<string, boolean>>({});
+  const [askLive, setAskLive] = useState(true);
   const [busy, setBusy] = useState(false);
   const taken = groups.some(
     (g) => g.key && g.key.toLowerCase() === version.trim().toLowerCase(),
   );
   const src = named.find((g) => (g.key || "__none") === copyFrom);
+  const base = src
+    ? src.items
+        .map((x) => x.start || x.end || "")
+        .filter(Boolean)
+        .sort()[0]
+    : "";
+  const shift = base && start ? daysFrom(base, start) : 0;
+  const preview = src
+    ? src.items.map((m) => ({
+        m,
+        s: shiftDate(m.start, shift),
+        e: shiftDate(m.end, shift),
+      }))
+    : [];
+  const pick = preview.filter((x) => !off[x.m.id]);
+  const target = pick
+    .map((x) => x.e || x.s || "")
+    .filter(Boolean)
+    .sort()
+    .pop();
   return (
     <form
       onSubmit={async (e) => {
@@ -470,67 +1128,157 @@ function VersionForm({
             version: v,
             start,
             copyFrom: src ? src.key : "\u0000",
+            pick: pick.map((x) => x.m.id),
+            askLive,
           });
         } finally {
           setBusy(false);
         }
       }}
-      className="space-y-3"
+      className="space-y-3.5"
     >
-      <Field label="Version">
+      <p className="-mt-2 text-sm text-slate-500">
+        Start the next version of {projectName}. Milestones can be copied.
+      </p>
+      <label className="block text-sm font-semibold">
+        Version
         <input
           autoFocus
           required
-          className={inputCls}
+          className={`${inp} mt-1`}
           placeholder={last?.key ? `e.g. after ${last.key}` : "e.g. 2.7.6"}
           value={version}
           onChange={(e) => setVersion(e.target.value)}
         />
-      </Field>
-      {taken && (
-        <p className="text-xs text-red-600">
-          This version already exists. Pick its tab instead.
-        </p>
-      )}
-      <Field label="Copy milestones from">
-        <select
-          className={inputCls}
-          value={copyFrom}
-          onChange={(e) => setCopyFrom(e.target.value)}
-        >
-          <option value="">Don&apos;t copy, start empty</option>
-          {named.map((g) => (
-            <option key={g.key || "none"} value={g.key || "__none"}>
-              {g.label} ({g.items.length} milestones)
-            </option>
+        {last?.key && (
+          <span className="mt-1 block text-xs font-normal text-slate-500">
+            Next after {last.label}
+          </span>
+        )}
+        {taken && (
+          <span className="mt-1 block text-xs text-red-600">
+            This version already exists. Pick its tab instead.
+          </span>
+        )}
+      </label>
+      <fieldset>
+        <legend className="text-sm font-semibold">Copy milestones from</legend>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {recent.map((g) => (
+            <button
+              key={g.key || "none"}
+              type="button"
+              aria-pressed={copyFrom === (g.key || "__none")}
+              onClick={() => setCopyFrom(g.key || "__none")}
+              className={`min-h-[38px] rounded-xl border px-3 text-[13px] font-semibold ${copyFrom === (g.key || "__none") ? "border-pink-300 bg-pink-50 text-pink-700" : "border-slate-200"}`}
+            >
+              {g.label}
+            </button>
           ))}
-        </select>
-      </Field>
+          {named.length > 2 && (
+            <select
+              aria-label="Older version"
+              value={
+                recent.some((g) => (g.key || "__none") === copyFrom) ||
+                !copyFrom
+                  ? ""
+                  : copyFrom
+              }
+              onChange={(e) => e.target.value && setCopyFrom(e.target.value)}
+              className="min-h-[38px] rounded-xl border border-slate-200 px-2 text-[13px]"
+            >
+              <option value="">Older…</option>
+              {named.slice(0, -2).map((g) => (
+                <option key={g.key || "none"} value={g.key || "__none"}>
+                  {g.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            aria-pressed={!copyFrom}
+            onClick={() => setCopyFrom("")}
+            className={`min-h-[38px] rounded-xl border px-3 text-[13px] font-semibold ${!copyFrom ? "border-pink-300 bg-pink-50 text-pink-700" : "border-slate-200"}`}
+          >
+            Don&apos;t copy
+          </button>
+        </div>
+      </fieldset>
       {src && (
         <>
-          <Field label="New version starts on">
-            <input
-              type="date"
-              className={inputCls}
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </Field>
-          <p className="text-xs text-slate-500">
-            Copies{" "}
-            {src.items
-              .map((m) => m.title)
-              .slice(0, 4)
-              .join(", ")}
-            {src.items.length > 4 ? "…" : ""}, with the same gaps between dates,
-            moved to start on this day. Tasks aren&apos;t copied.
-          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm font-semibold">
+              Starts on
+              <input
+                type="date"
+                className={`${inp} mt-1`}
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+              />
+            </label>
+            <div className="text-sm font-semibold">
+              Target release
+              <div
+                className={`${inp} mt-1 flex items-center bg-slate-50 font-normal`}
+              >
+                {target ? fmt(target) : "—"}
+              </div>
+            </div>
+          </div>
+          <fieldset>
+            <legend className="text-sm font-semibold">
+              Milestones to copy (same gaps between dates)
+            </legend>
+            <ul className="mt-1 divide-y divide-slate-100 rounded-xl border border-slate-200">
+              {preview.map(({ m, s, e }) => (
+                <li key={m.id}>
+                  <label className="flex min-h-[42px] cursor-pointer items-center gap-3 px-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={!off[m.id]}
+                      onChange={() => setOff({ ...off, [m.id]: !off[m.id] })}
+                      className="h-4 w-4 accent-pink-600"
+                    />
+                    <span className="flex-1">
+                      {src.key && version.trim()
+                        ? m.title
+                            .split(src.key)
+                            .join(version.trim().replace(/^ver\.?\s*/i, ""))
+                        : m.title}
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      {range({ start: s, end: e })}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs text-slate-500">
+              Tasks aren&apos;t copied.
+            </p>
+          </fieldset>
         </>
       )}
-      <FormActions
+      <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl bg-slate-50 px-3 text-sm">
+        <input
+          type="checkbox"
+          checked={askLive}
+          onChange={(e) => setAskLive(e.target.checked)}
+          className="h-4 w-4 accent-pink-600"
+        />
+        <span>
+          <b>Ask to update Live version on release</b>{" "}
+          <span className="text-slate-500">
+            When its Release milestone is done, offer to set Live to this
+            version.
+          </span>
+        </span>
+      </label>
+      <Foot
         busy={busy}
         onCancel={onCancel}
-        saveLabel={src ? "Create version" : "Next: add milestone"}
+        label={src && pick.length ? "Create version" : "Next: add milestone"}
       />
     </form>
   );
@@ -538,21 +1286,26 @@ function VersionForm({
 
 function MilestoneForm({
   m,
+  view,
   version,
   versions,
-  taskCount,
+  tasks,
   onSave,
   onCancel,
   onDelete,
+  onNewTask,
 }: {
   m?: Milestone;
+  view?: MilestoneView;
   version: string;
   versions: string[];
-  taskCount: number;
-  onSave: (d: Omit<Milestone, "id">) => Promise<void>;
+  tasks: Task[];
+  onSave: (d: Omit<Milestone, "id">, links: string[]) => Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
+  onNewTask?: () => void;
 }) {
+  const { db } = useData();
   const [f, setF] = useState({
     title: m?.title ?? "",
     kind: m?.kind ?? "Development",
@@ -562,9 +1315,28 @@ function MilestoneForm({
     done: !!m?.doneOn,
     version,
   });
+  const [links, setLinks] = useState<string[]>(
+    m ? tasks.filter((t) => t.milestoneId === m.id).map((t) => t.id) : [],
+  );
+  const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) =>
     setF((s) => ({ ...s, [k]: v }));
+  const who = (t: Task) => {
+    const i = t.internId
+      ? db.interns.find((x) => x.id === t.internId)
+      : undefined;
+    return i ? shortName(i) : "You";
+  };
+  const choices = tasks
+    .filter(
+      (t) =>
+        links.includes(t.id) ||
+        (!t.milestoneId && t.status !== "Complete") ||
+        all,
+    )
+    .sort(sortTasks);
+  const status = view ? view.status : "Upcoming";
   return (
     <form
       onSubmit={async (e) => {
@@ -572,47 +1344,56 @@ function MilestoneForm({
         if (!f.title.trim() || busy) return;
         setBusy(true);
         try {
-          await onSave({
-            title: f.title.trim(),
-            kind: f.kind,
-            start: f.start || null,
-            end: f.end || f.start || null,
-            notes: f.notes.trim(),
-            doneOn: f.done ? (m?.doneOn ?? today()) : null,
-            version: f.version.trim().replace(/^ver\.?\s*/i, ""),
-          });
+          await onSave(
+            {
+              title: f.title.trim(),
+              kind: f.kind,
+              start: f.start || null,
+              end: f.end || f.start || null,
+              notes: f.notes.trim(),
+              doneOn: f.done ? (m?.doneOn ?? today()) : null,
+              version: f.version.trim().replace(/^ver\.?\s*/i, ""),
+            },
+            links,
+          );
         } finally {
           setBusy(false);
         }
       }}
-      className="space-y-3"
+      className="space-y-3.5"
     >
-      <Field label="Milestone">
+      <p className="-mt-2 text-sm text-slate-500">
+        A stage of {f.version ? `Ver ${f.version}` : "the project"}. Progress
+        comes from its tasks.
+      </p>
+      <label className="block text-sm font-semibold">
+        Milestone
         <input
           autoFocus
           required
-          className={inputCls}
-          placeholder="e.g. Enhancement Manage User & Profile API"
+          className={`${inp} mt-1`}
+          placeholder="e.g. Testing 2"
           value={f.title}
           onChange={(e) => set("title", e.target.value)}
         />
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Type">
-          <select
-            className={inputCls}
+      </label>
+      <fieldset>
+        <legend className="text-sm font-semibold">Type</legend>
+        <div className="mt-1">
+          <Chips
             value={f.kind}
-            onChange={(e) => set("kind", e.target.value as Milestone["kind"])}
-          >
-            {MILESTONE_KINDS.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Version">
+            onChange={(v) => set("kind", v)}
+            items={MILESTONE_KINDS}
+            cls={(v) => KIND_BAR[v] ?? "bg-pink-400"}
+          />
+        </div>
+      </fieldset>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm font-semibold">
+          Version
           <input
             list="ms-versions"
-            className={inputCls}
+            className={`${inp} mt-1`}
             placeholder="e.g. 2.7.6"
             value={f.version}
             onChange={(e) => set("version", e.target.value)}
@@ -622,36 +1403,103 @@ function MilestoneForm({
               <option key={v} value={v} />
             ))}
           </datalist>
-        </Field>
+        </label>
+        <div className="text-sm font-semibold">
+          Status
+          <div
+            className={`${inp} mt-1 flex items-center justify-between bg-slate-50 font-normal`}
+          >
+            {f.done ? "Completed" : status}{" "}
+            <span className="text-xs text-slate-500">(automatic)</span>
+          </div>
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Start">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-sm font-semibold">
+          Start date
           <input
             type="date"
-            className={inputCls}
-            value={f.start}
+            className={`${inp} mt-1`}
+            value={f.start ?? ""}
             onChange={(e) => set("start", e.target.value)}
           />
-        </Field>
-        <Field label="End">
+        </label>
+        <label className="block text-sm font-semibold">
+          End date
           <input
             type="date"
-            className={inputCls}
-            value={f.end}
+            className={`${inp} mt-1`}
+            value={f.end ?? ""}
             min={f.start || undefined}
             onChange={(e) => set("end", e.target.value)}
           />
-        </Field>
+        </label>
       </div>
-      <Field label="Notes (optional)">
+      <label className="block text-sm font-semibold">
+        Notes
         <textarea
           rows={2}
-          className={inputCls}
+          className={`${inp} mt-1 py-2`}
           value={f.notes}
           onChange={(e) => set("notes", e.target.value)}
+          placeholder="Optional"
         />
-      </Field>
-      <label className="flex items-start gap-2 text-sm text-slate-600">
+      </label>
+      <fieldset>
+        <legend className="flex w-full items-center justify-between text-sm font-semibold">
+          <span>Link tasks</span>
+          <label className="flex items-center gap-1.5 text-xs font-normal text-slate-500">
+            <input
+              type="checkbox"
+              checked={all}
+              onChange={(e) => setAll(e.target.checked)}
+              className="h-3.5 w-3.5 accent-pink-600"
+            />
+            Show linked to other milestones and done
+          </label>
+        </legend>
+        <ul className="mt-1 max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+          {choices.map((t) => (
+            <li key={t.id}>
+              <label className="flex min-h-[42px] cursor-pointer items-center gap-3 px-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={links.includes(t.id)}
+                  onChange={() =>
+                    setLinks(
+                      links.includes(t.id)
+                        ? links.filter((x) => x !== t.id)
+                        : [...links, t.id],
+                    )
+                  }
+                  className="h-4 w-4 accent-pink-600"
+                />
+                <span
+                  className={`min-w-0 flex-1 truncate ${t.status === "Complete" ? "text-slate-400 line-through" : ""}`}
+                >
+                  {t.title}
+                </span>
+                <span className="text-xs text-slate-500">{who(t)}</span>
+              </label>
+            </li>
+          ))}
+          {!choices.length && (
+            <li className="px-3 py-3 text-sm text-slate-500">
+              No free tasks in this project.
+            </li>
+          )}
+        </ul>
+        {onNewTask && (
+          <button
+            type="button"
+            onClick={onNewTask}
+            className="mt-1.5 text-[13px] font-semibold text-pink-600 hover:underline"
+          >
+            + Create a new task here
+          </button>
+        )}
+      </fieldset>
+      <label className="flex min-h-[48px] cursor-pointer items-start gap-3 rounded-xl bg-slate-50 px-3 py-2.5 text-sm">
         <input
           type="checkbox"
           checked={f.done}
@@ -659,15 +1507,191 @@ function MilestoneForm({
           className="mt-0.5 h-4 w-4 accent-pink-600"
         />
         <span>
-          Mark as completed by hand
-          <span className="block text-xs text-slate-400">
-            {taskCount
-              ? `Not needed: it completes by itself when its ${taskCount} task(s) are done.`
-              : "For a milestone with no tasks, such as a release."}
+          <b>Mark as completed by hand</b>
+          <span className="block text-xs text-slate-500">
+            {links.length
+              ? `Not needed: it completes by itself when its ${links.length} task(s) are done.`
+              : "Only for a milestone with no tasks, such as a release."}
           </span>
         </span>
       </label>
-      <FormActions busy={busy} onCancel={onCancel} onDelete={onDelete} />
+      <Foot
+        busy={busy}
+        onCancel={onCancel}
+        onDelete={onDelete}
+        label={m ? "Save" : "Add Milestone"}
+      />
     </form>
+  );
+}
+
+/* -------------------- current timeline (intern overview) -------------------- */
+const KIND_HEX: Record<string, string> = {
+  Design: "#0ea5e9",
+  Development: "#10b981",
+  Testing: "#8b5cf6",
+  Enhancement: "#ec4899",
+  Release: "#1e1b3a",
+};
+
+/** The current version's milestones in one row, for the intern's project overview. */
+export function CurrentTimeline({
+  items,
+  onOpen,
+}: {
+  items: MilestoneView[];
+  onOpen?: () => void;
+}) {
+  if (!items.length) return null;
+  const t0 = today();
+  const ver = items[0]?.version;
+  const doneN = items.filter((m) => m.status === "Completed").length;
+  const dates = items
+    .flatMap((m) => [m.start, m.end])
+    .filter(Boolean) as string[];
+  const first = dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : null;
+  const last = dates.length ? dates.reduce((a, b) => (a > b ? a : b)) : null;
+  // the milestone happening now (or next) gets the Today tag
+  const nowIdx = items.findIndex(
+    (m) => m.status !== "Completed" && (m.end ?? m.start ?? "9999") >= t0,
+  );
+  const kinds = MILESTONE_KINDS.filter((k) => items.some((m) => m.kind === k));
+  return (
+    <section className="rounded-[18px] border-2 border-teal-200 bg-white p-5">
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+          <svg
+            viewBox="0 0 24 24"
+            className="h-5 w-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" />
+          </svg>
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg font-semibold">Current timeline</h2>
+          <p className="text-[13px] text-slate-600">
+            {ver ? `Ver ${ver} · ` : ""}what the team is working on now.
+            {onOpen ? " Tap a milestone to see the tasks." : ""}
+          </p>
+        </div>
+        <p className="text-sm">
+          <b className="text-lg">{doneN}</b> of {items.length} done
+        </p>
+      </div>
+      {first && last && (
+        <div className="mt-3 flex justify-between gap-2 text-xs text-slate-600">
+          <span>{fmt(first)}</span>
+          <span className="font-semibold text-teal-700">Today · {fmt(t0)}</span>
+          <span>{fmt(last)}</span>
+        </div>
+      )}
+      <div className="mt-2 overflow-x-auto rounded-2xl bg-[#f6f7fb] p-4">
+        <ol
+          className="relative grid gap-3"
+          style={{
+            gridTemplateColumns: `repeat(${items.length}, minmax(170px, 1fr))`,
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className="absolute left-0 right-0 top-[29px] border-t border-[#cfd3e0]"
+          />
+          {items.map((m, k) => {
+            const c = KIND_HEX[m.kind] ?? "#0d9488";
+            const pct =
+              m.status === "Completed"
+                ? 100
+                : m.total
+                  ? Math.round((m.done / m.total) * 100)
+                  : 0;
+            const when = m.end ?? m.start;
+            const range =
+              m.start && m.end && m.start !== m.end
+                ? `${fmt(m.start)} – ${fmt(m.end)}`
+                : fmt(when);
+            const status =
+              m.status === "Completed"
+                ? "Completed"
+                : m.overdue
+                  ? "Late"
+                  : m.status;
+            const Inner = (
+              <>
+                <b className="text-[15px] leading-snug">{m.title}</b>
+                <span className="text-xs font-semibold" style={{ color: c }}>
+                  {m.kind}
+                </span>
+                <span className="text-xs text-slate-600">{range}</span>
+                <span className="mt-auto block h-1.5 rounded-full bg-[#eef0f6]">
+                  <span
+                    className="block h-1.5 rounded-full bg-green-600"
+                    style={{ width: `${pct}%` }}
+                  />
+                </span>
+                <span
+                  className={`text-xs ${m.overdue && m.status !== "Completed" ? "font-semibold text-red-700" : "text-[#1e1b3a]"}`}
+                >
+                  {status}
+                  {m.total ? ` · ${m.done}/${m.total} tasks` : ""}
+                </span>
+              </>
+            );
+            const box =
+              "flex min-h-[140px] w-full flex-col gap-1 rounded-xl border border-[#e6e3ee] bg-white px-3.5 py-3 text-left text-[#1e1b3a]";
+            return (
+              <li
+                key={m.id}
+                className="relative flex flex-col items-center gap-2"
+              >
+                <span className="text-xs text-slate-600">{fmt(when)}</span>
+                <span
+                  className="relative h-3 w-3 rounded-full border-2 border-[#f6f7fb]"
+                  style={{ background: c }}
+                />
+                {k === nowIdx && (
+                  <span className="absolute left-[calc(50%+12px)] top-5 rounded-md bg-teal-600 px-1.5 text-[11px] font-bold text-white">
+                    Now
+                  </span>
+                )}
+                {onOpen ? (
+                  <button
+                    type="button"
+                    onClick={onOpen}
+                    className={`${box} hover:border-teal-300`}
+                    style={{ borderTop: `3px solid ${c}` }}
+                  >
+                    {Inner}
+                  </button>
+                ) : (
+                  <div className={box} style={{ borderTop: `3px solid ${c}` }}>
+                    {Inner}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+        {kinds.map((k) => (
+          <span key={k} className="flex items-center gap-1.5">
+            <span
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ background: KIND_HEX[k] }}
+            />
+            {k}
+          </span>
+        ))}
+        <span className="ml-auto text-slate-500">
+          Only the current version shows. Later versions appear when they start.
+        </span>
+      </div>
+    </section>
   );
 }

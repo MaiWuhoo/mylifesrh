@@ -33,12 +33,16 @@ import {
   type TaskStatus,
 } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
+import { useRo } from "./providers/ReadOnly";
+import { useExtensionReview } from "./extension";
+import { pendingExt } from "@/lib/extensions";
 import { useUi } from "./providers/UiProvider";
 import { Badge, Btn, Field, Icon, inputCls } from "./ui";
 
 export function useTaskActions() {
   const { db, patch, add, del } = useData();
   const { openModal, closeModal, toast, confirm } = useUi();
+  const ro = useRo();
   const setStatus = async (t: Task, status: TaskStatus) => {
     const n = withStatusDates({ ...t, status });
     await patch("tasks", t.id, {
@@ -113,6 +117,27 @@ export function useTaskActions() {
             : "New task",
       },
     );
+  if (ro.on)
+    return {
+      db,
+      setStatus: async () => {},
+      openTask: (task?: Task) => {
+        if (task)
+          openModal(
+            <TaskPeek
+              task={task}
+              mine={task.internId === ro.me}
+              who={
+                db.interns.find((x) => x.id === task.internId)
+                  ? shortName(db.interns.find((x) => x.id === task.internId)!)
+                  : "Mentor"
+              }
+              module={subLabel(db.projects, task) || "—"}
+            />,
+            { title: "Task" },
+          );
+      },
+    };
   return { setStatus, openTask, db };
 }
 
@@ -130,6 +155,7 @@ function TaskForm({
   onDelete?: () => void;
 }) {
   const { db } = useData();
+  const review = useExtensionReview();
   const [notify, setNotify] = useState(true);
   const o = { ...preset, ...task };
   const [f, setF] = useState({
@@ -206,8 +232,27 @@ function TaskForm({
     }
   };
 
+  const ext = task ? pendingExt(task) : undefined;
   return (
     <form onSubmit={submit} className="space-y-3">
+      {task && ext && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900 ring-1 ring-amber-200">
+          <span className="min-w-0 flex-1">
+            ⏳ Extension asked: move the due date to <b>{fmt(ext.to)}</b> ·{" "}
+            {ext.kind}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onCancel();
+              setTimeout(() => review(task), 0);
+            }}
+            className="min-h-[36px] rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700"
+          >
+            Review request
+          </button>
+        </div>
+      )}
       <Field label="Task">
         <input
           className={inputCls}
@@ -623,6 +668,7 @@ export function TaskRow({
   task: Task;
   showProject?: boolean;
 }) {
+  const ro = useRo();
   const { db, openTask } = useTaskActions();
   const p = db.projects.find((x) => x.id === task.projectId);
   const it = db.interns.find((x) => x.id === task.internId);
@@ -638,19 +684,24 @@ export function TaskRow({
           {task.title}
         </button>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          {p && showProject && (
+          {p && showProject && !ro.on && (
             <Link href={`/projects/${p.id}`} className="hover:underline">
               {p.name}
             </Link>
           )}
-          {it && (
-            <Link
-              href={`/interns/${it.id}`}
-              className="rounded-full bg-teal-50 px-2 py-0.5 font-medium text-teal-800 ring-1 ring-teal-200 hover:underline"
-            >
-              Intern: {shortName(it)}
-            </Link>
-          )}
+          {it &&
+            (ro.on ? (
+              <span className="rounded-full bg-teal-50 px-2 py-0.5 font-medium text-teal-800 ring-1 ring-teal-200">
+                {it.id === ro.me ? "You" : shortName(it)}
+              </span>
+            ) : (
+              <Link
+                href={`/interns/${it.id}`}
+                className="rounded-full bg-teal-50 px-2 py-0.5 font-medium text-teal-800 ring-1 ring-teal-200 hover:underline"
+              >
+                Intern: {shortName(it)}
+              </Link>
+            ))}
           <Badge className={C.prio[task.priority]}>{task.priority}</Badge>
           {task.notes && <span className="truncate">· {task.notes}</span>}
           <LinkChips task={task} />
@@ -663,7 +714,13 @@ export function TaskRow({
           {task.dueDate ? fmt(task.dueDate) : "No due date"}
           {lbl && ` · ${lbl}`}
         </span>
-        {task.status === "In Review" && it ? (
+        {ro.on ? (
+          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+            {task.status === "Active" || task.status === "Backlog"
+              ? "To do"
+              : task.status}
+          </span>
+        ) : task.status === "In Review" && it ? (
           <Link
             href={`/interns/review/${task.id}`}
             className="rounded-lg bg-pink-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-pink-600"
@@ -678,8 +735,62 @@ export function TaskRow({
   );
 }
 
+/** Read-only task details for the intern portal. */
+function TaskPeek({
+  task,
+  mine,
+  who,
+  module,
+}: {
+  task: Task;
+  mine: boolean;
+  who: string;
+  module: string;
+}) {
+  const rows: [string, string][] = [
+    [
+      "Status",
+      task.status === "Active" || task.status === "Backlog"
+        ? "To do"
+        : task.status,
+    ],
+    ["Priority", task.priority],
+    ["Due", task.dueDate ? fmt(task.dueDate) : "No due date"],
+    ["Assigned to", mine ? "You" : who],
+    ["Module", module],
+  ];
+  return (
+    <div className="space-y-3">
+      <h3 className="text-lg font-semibold">{task.title}</h3>
+      <dl className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-xs text-slate-500">{k}</dt>
+            <dd className="font-medium">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {mine ? (
+        <Link
+          href={`/portal/tasks?task=${task.id}`}
+          className="inline-flex min-h-[42px] items-center rounded-xl bg-teal-600 px-4 text-sm font-semibold text-white hover:bg-teal-700"
+        >
+          Open in My Tasks →
+        </Link>
+      ) : (
+        <p className="text-xs text-slate-500">
+          This is a teammate&apos;s task. You can see it but not change it.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function TaskCard({ task }: { task: Task }) {
+  const ro = useRo();
   const { db, openTask } = useTaskActions();
+  const review = useExtensionReview();
+  const ext = pendingExt(task);
   const p = db.projects.find((x) => x.id === task.projectId);
   const it = db.interns.find((x) => x.id === task.internId);
   const done = task.status === "Complete";
@@ -703,27 +814,32 @@ export function TaskCard({ task }: { task: Task }) {
             : fmt(task.dueDate);
   return (
     <div
-      draggable
+      draggable={!ro.on}
       onDragStart={(e) => {
         e.dataTransfer.setData("text/plain", task.id);
         e.dataTransfer.effectAllowed = "move";
       }}
-      className={`group relative cursor-grab overflow-hidden rounded-[14px] border border-[#ece6f0] bg-white p-3 pl-4 transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-pink-100 active:cursor-grabbing ${done ? "opacity-70" : ""}`}
+      className={`group relative cursor-grab overflow-hidden rounded-[14px] border border-[#ece6f0] bg-white p-3 pl-4 transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-pink-100 ${ro.on ? "cursor-default" : ""} active:cursor-grabbing ${done ? "opacity-70" : ""}`}
     >
       <span
         className={`absolute inset-y-0 left-0 w-1 ${C.prioBar[task.priority] || "bg-slate-300"}`}
         title={`Priority: ${task.priority}`}
       />
       <span className="mb-1 flex items-center gap-1.5">
-        {p && (
-          <Link
-            href={`/projects/${p.id}`}
-            className="truncate text-[11px] font-bold uppercase tracking-wide text-pink-700 hover:underline"
-          >
-            {p.name}
-          </Link>
-        )}
-        {task.status === "In Review" && it && (
+        {p &&
+          (ro.on ? (
+            <span className="truncate text-[11px] font-bold uppercase tracking-wide text-pink-700">
+              {p.name}
+            </span>
+          ) : (
+            <Link
+              href={`/projects/${p.id}`}
+              className="truncate text-[11px] font-bold uppercase tracking-wide text-pink-700 hover:underline"
+            >
+              {p.name}
+            </Link>
+          ))}
+        {task.status === "In Review" && it && !ro.on && (
           <Link
             href={`/interns/review/${task.id}`}
             className="ml-auto rounded-md bg-pink-500 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-pink-600"
@@ -754,6 +870,20 @@ export function TaskCard({ task }: { task: Task }) {
           ⏳ Waiting on: {wait.title}
         </p>
       )}
+      {ext &&
+        (ro.on ? (
+          <p className="mt-1.5 rounded-md bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900">
+            Extension asked: {fmt(ext.to)}
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => review(task)}
+            className="mt-1.5 block w-full rounded-md bg-amber-100 px-2 py-1 text-left text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
+          >
+            ⏳ Extension asked → {fmt(ext.to)} · Review
+          </button>
+        ))}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {ck.length > 0 && (
           <span className="rounded-md bg-[#f4f2f8] px-1.5 py-0.5 text-[11px] font-semibold text-[#4b4769]">
@@ -785,12 +915,15 @@ export function TaskCard({ task }: { task: Task }) {
           )}
         </span>
         <span className="ml-auto flex items-center gap-2">
-          <span className="sm:hidden">
-            <StatusSelect task={task} small />
-          </span>
+          {!ro.on && (
+            <span className="sm:hidden">
+              <StatusSelect task={task} small />
+            </span>
+          )}
           {it ? (
             <Link
-              href={`/interns/${it.id}`}
+              href={ro.on ? "#" : `/interns/${it.id}`}
+              onClick={ro.on ? (e) => e.preventDefault() : undefined}
               title={it.name}
               className="flex h-7 max-w-[120px] items-center gap-1.5 rounded-full bg-teal-50 py-0.5 pl-0.5 pr-2 text-xs font-medium text-teal-800 ring-1 ring-teal-200 hover:underline"
             >
@@ -801,10 +934,10 @@ export function TaskCard({ task }: { task: Task }) {
             </Link>
           ) : (
             <span
-              title="Your task"
+              title={ro.on ? "Mentor's task" : "Your task"}
               className="flex h-6 w-6 items-center justify-center rounded-full bg-[#1e1b3a] text-[10px] font-bold text-white"
             >
-              Me
+              {ro.on ? "M" : "Me"}
             </span>
           )}
         </span>

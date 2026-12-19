@@ -85,6 +85,15 @@ export const ONB_TYPES = [
   "Learning Note",
   "Other",
 ] as const;
+export const ONB_CATEGORIES = [
+  "Development Guide",
+  "Project Docs",
+  "Tools & Setup",
+  "Company Policy",
+  "Learning",
+  "Other",
+] as const;
+export const ONB_ROLES = ["Backend", "Frontend", "Full-stack"] as const;
 export const INTERN_STATUSES = ["Active", "Completed"] as const;
 export const ENVS = ["Staging", "Development", "UAT", "Production"] as const;
 export const COMPANY_REGISTER = ["DONE", "PENDING", "—"] as const;
@@ -118,6 +127,27 @@ export interface CheckItem {
   t: string;
   done: boolean;
 }
+/** An intern asking for more time on a task. You approve or decline it. */
+export interface TaskExtension {
+  id: string;
+  /** When the intern asked. */
+  at: string;
+  /** Due date when they asked. */
+  from: DateStr | null;
+  /** The date they asked for. */
+  to: DateStr;
+  /** Quick reason picked from the list. */
+  kind: string;
+  /** What they wrote. */
+  reason: string;
+  status: "pending" | "approved" | "declined";
+  decidedAt?: string;
+  /** The date you gave (can differ from `to`). */
+  granted?: DateStr | null;
+  /** Your note back to the intern. */
+  note?: string;
+}
+
 export interface TaskComment {
   id: string;
   /** "mentor" = you; otherwise the intern id. */
@@ -155,8 +185,14 @@ export interface Task extends Base {
   internNotes?: string;
   /** Last time you emailed the intern about this task. */
   emailedAt?: string | null;
+  /** Last due/overdue reminder email ("YYYY-MM-DD:due" or "YYYY-MM-DD:over"). */
+  remindedOn?: string | null;
   /** Links the intern added (Docmost page, PR…). Your own links stay in `links`. */
   internLinks?: (TaskLink & { name?: string })[];
+  /** Your own task, pinned to "My work today" on Home until it's done. */
+  /** Extension requests from the intern, newest last. */
+  extensions?: TaskExtension[];
+  pinned?: boolean;
 }
 
 export interface SubModule {
@@ -165,11 +201,22 @@ export interface SubModule {
   epic: string;
   frontend: string;
   backend: string;
+  description?: string;
 }
 export interface Module {
   id: string;
   name: string;
   subs: SubModule[];
+  /** EPIC documentation link (older modules may hold a name here). */
+  epic?: string;
+  /** FE and BE documentation links for the whole module. */
+  frontend?: string;
+  backend?: string;
+  description?: string;
+  start?: DateStr | null;
+  due?: DateStr | null;
+  /** Who works on it: intern ids, "me" for you. */
+  assignees?: string[];
 }
 export interface ProjectLink {
   id: string;
@@ -177,6 +224,14 @@ export interface ProjectLink {
   name: string;
   url: string;
   notes: string;
+  /** Module this document is about. */
+  moduleId?: string | null;
+  /** Who looks after it: intern id, or "me". */
+  owner?: string;
+  /** false = hidden from every intern. */
+  forInterns?: boolean;
+  addedAt?: string;
+  updatedAt?: string;
 }
 export interface Credential {
   id: string;
@@ -212,6 +267,8 @@ export interface Milestone {
 
 export interface Project extends Base {
   name: string;
+  /** Full name, e.g. "Operations Control System". */
+  fullName?: string;
   role: Role;
   phase: Phase;
   versionLive: string;
@@ -226,6 +283,24 @@ export interface Project extends Base {
   milestones?: Milestone[];
   /** Versions whose "update Live version?" prompt you dismissed. */
   liveAskSkipped?: string[];
+  /** Team tab: when each intern joined this project and what they look after. */
+  team?: TeamMeta[];
+  /** Deployment tab: releases you logged. */
+  releases?: Release[];
+}
+
+export interface TeamMeta {
+  internId: string;
+  joined: string;
+  responsibilities: string[];
+}
+export interface Release {
+  id: string;
+  version: string;
+  env: "Live" | "Staging";
+  date: DateStr;
+  notes: string;
+  result: "Success" | "Rolled back";
 }
 
 export type SecretField = "access" | "eaduan" | "bot";
@@ -279,11 +354,29 @@ export interface Learning extends Base {
   content: string;
   links: string;
   images: LearningImage[];
+  /** write = text, a4 = PDF or page images, link = an outside page. Older notes have none. */
+  kind?: "write" | "a4" | "link";
+  /** Link notes: the page it points to. */
+  url?: string;
+  /** One line shown under the title in lists. */
+  summary?: string;
+  /** Featured on Overview (and Pinned for interns). */
+  pinned?: boolean;
+  /** Kept to yourself even if its folder is shared. */
+  hidden?: boolean;
+  /** A4 notes uploaded as a PDF. */
+  pdf?: { url: string; name: string; size: number; publicId?: string } | null;
+  /** Saved but not published: only you see it. */
+  draft?: boolean;
 }
 
 /** A folder for learning notes. Notes point at it by name (`Learning.stage`). */
 export interface LearningFolder extends Base {
   name: string;
+  /** Learning Library pathway: "frontend", "backend" or "general" (default). */
+  pathway?: string;
+  /** One line under the folder name. */
+  description?: string;
 }
 
 export interface OnboardingDoc extends Base {
@@ -294,6 +387,15 @@ export interface OnboardingDoc extends Base {
   required: boolean;
   description: string;
   learningId: string | null;
+  /** Development Guide, Tools & Setup… */
+  category?: string;
+  /** Which interns get it: empty or ["All"] = everyone; else roles like "Backend". */
+  roles?: string[];
+  /** Drafts are hidden from interns and their checklists. */
+  draft?: boolean;
+  /** link = url, upload = file in Cloudinary (url), note = learningId. */
+  resource?: "link" | "upload" | "note";
+  fileName?: string;
 }
 
 export interface PortalPerms {
@@ -357,8 +459,27 @@ export interface LinkItem extends Base {
   url: string;
   projectId: string | null;
   notes: string;
-  /** Shown on the Links page of the intern portal. */
+  /** Shown on the Links page of the intern portal (kept in step with `visibility`). */
   forInterns?: boolean;
+  /** Docmost, Figma, GitLab… picked from the URL. */
+  platform?: string;
+  /** private = only you; all = every intern; selected = `internIds` only. */
+  visibility?: "private" | "all" | "selected";
+  internIds?: string[];
+  /** Shown in Pinned Links (yours and the interns'). */
+  pinned?: boolean;
+  /** Your star. */
+  favorite?: boolean;
+}
+
+/** A link an intern saved for themselves. Only they see it. */
+export interface OwnLink {
+  id: string;
+  name: string;
+  url: string;
+  category: string;
+  platform: string;
+  notes: string;
 }
 
 /** What an intern ticked or read in the portal. Document id = intern id. */
@@ -367,6 +488,12 @@ export interface PortalProgress extends Base {
   onboarding: Record<string, boolean>;
   /** Learning note id → when it was marked read */
   read: Record<string, string>;
+  /** Links the intern starred (link id → true). */
+  favLinks?: Record<string, boolean>;
+  /** Links the intern saved for themselves. */
+  myLinks?: OwnLink[];
+  /** Phone and location the intern typed on their profile. */
+  profile?: InternContact;
 }
 
 export const NOTE_TAGS = ["Meeting", "Idea", "Reminder", "Intern"] as const;
@@ -389,10 +516,70 @@ export interface Note extends Base {
   taskId?: string | null;
 }
 
+/** Your profile (one record). Interns see your name, title, email and phone. */
+export interface MentorProfile extends Base {
+  name: string;
+  title: string;
+  /** Work email shown to interns. Empty = your sign-in email. */
+  email: string;
+  phone: string;
+  location: string;
+  role: string;
+  joined: string;
+  department: string;
+  about: string;
+  responsibilities: string[];
+  skills: string[];
+  tools: string[];
+}
+
+/** What an intern fills in about themselves in the portal. */
+export interface InternContact {
+  phone?: string;
+  location?: string;
+}
+
 export interface VaultMeta {
   salt: string;
   iter: number;
   verifier: Encrypted;
+}
+
+/** One table in a weekly report. Cells are plain text; "[like this]" marks a blank to fill. */
+export interface ReportSection {
+  key: string;
+  title: string;
+  /** Where the rows came from (shown as a small tag). */
+  src: string;
+  cols: string[];
+  rows: string[][];
+}
+export interface ReportPart {
+  key: string;
+  title: string;
+  note: string;
+  secs: ReportSection[];
+}
+/** Weekly report for the Monday project leads meeting. */
+export interface WeeklyReport extends Base {
+  /** ISO week number of the week covered. */
+  week: number;
+  year: number;
+  /** First and last day covered (Mon–Sun before the meeting). */
+  from: DateStr;
+  to: DateStr;
+  /** The Monday meeting. */
+  meeting: DateStr;
+  /** draft = filled in, not checked · saved = checked · presented = done. */
+  status: "draft" | "saved" | "presented";
+  preparedBy: string;
+  position: string;
+  parts: ReportPart[];
+  notes: string;
+  /** When the rows were last filled in from your tasks. */
+  generatedAt: string;
+  /** Filled in automatically on Monday (vs. by hand). */
+  auto?: boolean;
 }
 
 export interface Collections {
@@ -407,6 +594,8 @@ export interface Collections {
   links: LinkItem;
   notes: Note;
   portalProgress: PortalProgress;
+  profile: MentorProfile;
+  reports: WeeklyReport;
 }
 export type CollectionName = keyof Collections;
 export const COLLECTIONS: CollectionName[] = [
@@ -421,6 +610,8 @@ export const COLLECTIONS: CollectionName[] = [
   "links",
   "notes",
   "portalProgress",
+  "profile",
+  "reports",
 ];
 
 export type Db = { [K in CollectionName]: Collections[K][] };

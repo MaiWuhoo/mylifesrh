@@ -48,12 +48,20 @@ interface PortalState {
   /** Learning notes in the folders shared with this intern. */
   notes: PortalNote[];
   /** The intern's own onboarding ticks and read notes. */
-  progress: Pick<PortalProgress, "onboarding" | "read">;
-  setProgress: (
-    p: Pick<PortalProgress, "onboarding" | "read">,
-  ) => Promise<void>;
+  progress: Prog;
+  setProgress: (p: Prog) => Promise<void>;
 }
-const EMPTY_PROGRESS = { onboarding: {}, read: {} };
+type Prog = Pick<
+  PortalProgress,
+  "onboarding" | "read" | "favLinks" | "myLinks" | "profile"
+>;
+const EMPTY_PROGRESS: Prog = {
+  onboarding: {},
+  read: {},
+  favLinks: {},
+  myLinks: [],
+  profile: {},
+};
 /** Shows the intern's own onboarding ticks straight away (the mentor's copy catches up later). */
 const withTicks = (
   v: PortalView | null,
@@ -93,8 +101,7 @@ export function RemotePortalProvider({ children }: { children: ReactNode }) {
   const [teamBy, setTeamBy] = useState<Record<string, Task[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<PortalNote[]>([]);
-  const [progress, setProg] =
-    useState<Pick<PortalProgress, "onboarding" | "read">>(EMPTY_PROGRESS);
+  const [progress, setProg] = useState<Prog>(EMPTY_PROGRESS);
   const onErr = (e: Error) => setError(e.message);
 
   useEffect(() => {
@@ -125,7 +132,13 @@ export function RemotePortalProvider({ children }: { children: ReactNode }) {
       (p) =>
         setProg(
           p
-            ? { onboarding: p.onboarding ?? {}, read: p.read ?? {} }
+            ? {
+                onboarding: p.onboarding ?? {},
+                read: p.read ?? {},
+                favLinks: p.favLinks ?? {},
+                myLinks: p.myLinks ?? [],
+                profile: p.profile ?? {},
+              }
             : EMPTY_PROGRESS,
         ),
       () => setProg(EMPTY_PROGRESS),
@@ -223,8 +236,16 @@ export function LocalPortalProvider({
     }
   }, [user]);
   const view = useMemo(
-    () => (intern ? buildPortal(db, intern, mentorName) : null),
-    [db, intern, mentorName],
+    () =>
+      intern
+        ? buildPortal(
+            db,
+            intern,
+            mentorName,
+            user?.role === "mentor" ? user.email : "",
+          )
+        : null,
+    [db, intern, mentorName, user],
   );
   const notes = useMemo(
     () => (intern ? sharedNotes(db, intern) : []),
@@ -234,7 +255,13 @@ export function LocalPortalProvider({
     ? db.portalProgress.find((x) => x.id === intern.id)
     : undefined;
   const progress = prog
-    ? { onboarding: prog.onboarding ?? {}, read: prog.read ?? {} }
+    ? {
+        onboarding: prog.onboarding ?? {},
+        read: prog.read ?? {},
+        favLinks: prog.favLinks ?? {},
+        myLinks: prog.myLinks ?? [],
+        profile: prog.profile ?? {},
+      }
     : EMPTY_PROGRESS;
   const pids = view?.perms.seeTeam ? view.projects.map((p) => p.id) : [];
   const readOnly = !!preview && !demo;
