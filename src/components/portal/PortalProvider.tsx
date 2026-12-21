@@ -304,8 +304,30 @@ export function LocalPortalProvider({
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+/**
+ * Used while a portal page is still mounted after you leave the portal (Next keeps the
+ * last pages alive in the background). Pages render nothing when view is null.
+ */
+const OUTSIDE: PortalState = {
+  ready: false,
+  error: null,
+  view: null,
+  tasks: [],
+  team: [],
+  preview: true,
+  readOnly: true,
+  update: async () => {
+    throw new Error("Open the intern portal first.");
+  },
+  create: async () => {
+    throw new Error("Open the intern portal first.");
+  },
+  href: (path) => path,
+  notes: [],
+  progress: EMPTY_PROGRESS,
+  setProgress: async () => {},
+};
+
 export function usePortal() {
-  const c = useContext(Ctx);
-  if (!c) throw new Error("usePortal must be used inside a portal provider");
-  return c;
+  return useContext(Ctx) ?? OUTSIDE;
 }
