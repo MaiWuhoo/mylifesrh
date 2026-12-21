@@ -422,6 +422,11 @@ export interface PortalAccess {
   /** Learning folders shared with the intern (names). */
   learningFolders: string[];
   showOnboarding: boolean;
+  /** The sections below are shown unless set to false. */
+  showProject?: boolean;
+  showLinks?: boolean;
+  showCalendar?: boolean;
+  showLearning?: boolean;
   perms: PortalPerms;
   /** Email you when this intern submits a task for review (default on). */
   emailMe?: boolean;

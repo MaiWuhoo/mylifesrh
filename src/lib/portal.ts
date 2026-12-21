@@ -181,7 +181,9 @@ export interface PortalView {
 
 /** Learning notes in the folders shared with this intern. */
 export function sharedNotes(db: Db, i: Intern): PortalNote[] {
-  const folders = new Set(i.portal?.learningFolders ?? []);
+  const folders = new Set(
+    i.portal?.showLearning === false ? [] : (i.portal?.learningFolders ?? []),
+  );
   return db.learnings
     .filter((n) => n.stage && folders.has(n.stage) && !n.hidden && !n.draft)
     .map((n) => ({
@@ -244,6 +246,11 @@ export function buildPortal(
   const pa = i.portal;
   const hidden = new Set(pa?.hiddenLinks ?? []);
   const pids = projectIdsOf(i);
+  const showProject = pa?.showProject !== false;
+  const showLinks = pa?.showLinks !== false;
+  const showCalendar = pa?.showCalendar !== false;
+  const learnFolders =
+    pa?.showLearning === false ? [] : (pa?.learningFolders ?? []);
   const done = onbDoneSet(db, i);
   const from = addDaysFrom(today(), -60),
     to = addDaysFrom(today(), 180);
@@ -263,7 +270,7 @@ export function buildPortal(
     note: i.portalNote ?? "",
     noteAt: i.portalNoteAt ?? null,
     perms: { ...DEFAULT_PERMS, ...pa?.perms },
-    projects: pids
+    projects: (showProject ? pids : [])
       .map((pid) => db.projects.find((p) => p.id === pid))
       .filter((p) => !!p)
       .map((p) => {
@@ -287,7 +294,7 @@ export function buildPortal(
             ).length,
           },
           // credentials are never copied; hidden links are left out
-          links: p.links
+          links: (showLinks ? p.links : [])
             .filter((l) => l.url && !hidden.has(l.id) && l.forInterns !== false)
             .map((l) => ({
               id: l.id,
@@ -388,7 +395,7 @@ export function buildPortal(
               description: d.description ?? "",
               done: done.has(d.id),
             })),
-    events: db.events
+    events: (showCalendar ? db.events : [])
       .filter(
         (e) =>
           (e.audience === "all" || e.audience === i.id) &&
@@ -425,12 +432,12 @@ export function buildPortal(
           selected: n.visibility === "selected",
         };
       }),
-    learningFolders: (pa?.learningFolders ?? [])
+    learningFolders: learnFolders
       .filter((f) => db.learningFolders.some((x) => x.name === f))
       // the folder made first comes first, same as on your Learning page
       .sort((a, b) => folderMade(db, a).localeCompare(folderMade(db, b))),
     folderInfo: Object.fromEntries(
-      (pa?.learningFolders ?? []).map((f) => {
+      learnFolders.map((f) => {
         const d = db.learningFolders.find((x) => x.name === f);
         return [
           f,

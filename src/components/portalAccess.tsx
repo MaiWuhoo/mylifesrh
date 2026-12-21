@@ -379,249 +379,318 @@ export function PortalAccessTab({ i }: { i: Intern }) {
     ["seeTeam", "See team-mates' tasks on the same project", "Read only"],
   ];
 
+  const rows: {
+    key:
+      | "showProject"
+      | "showLinks"
+      | "showCalendar"
+      | "showOnboarding"
+      | "showLearning";
+    icon: string;
+    title: string;
+    sub: string;
+    detail?: ReactNode;
+  }[] = [
+    {
+      key: "showProject",
+      icon: "M3 6h18v12H3zM3 10h18",
+      title: "Project Access",
+      sub: `Allow access to assigned project(s), including overview, versions and modules.${projects.length ? ` (${projects.map((p) => p.name).join(" + ")})` : " No project set yet: add one in Edit profile."}`,
+    },
+    {
+      key: "showLinks",
+      icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+      title: "Project Links",
+      sub: `Share project references such as Figma designs, documentation and other related links.${links.length ? ` ${links.filter((l) => !pa.hiddenLinks.includes(l.id)).length} of ${links.length} shared.` : " This project has no links yet."} Credentials are never shown.`,
+      detail: (
+        <>
+          {links.length > 0 && (
+            <ul className="mt-2 space-y-0.5 pl-1">
+              {links.map((l) => {
+                const shown = !pa.hiddenLinks.includes(l.id);
+                const prod = /prod|live/i.test(`${l.name} ${l.group}`);
+                return (
+                  <li key={l.id}>
+                    <label className="flex min-h-[38px] cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-pink-50/60">
+                      <input
+                        type="checkbox"
+                        checked={shown}
+                        onChange={(e) =>
+                          save({
+                            hiddenLinks: e.target.checked
+                              ? pa.hiddenLinks.filter((x) => x !== l.id)
+                              : [...pa.hiddenLinks, l.id],
+                          })
+                        }
+                        className="h-4 w-4 accent-pink-600"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-sm">
+                        {l.name}
+                        {projects.length > 1 && (
+                          <span className="text-xs text-slate-400">
+                            {" "}
+                            · {l.project}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${prod ? "bg-red-100 text-red-800" : "bg-[#f1eef6] text-[#4b4769]"}`}
+                      >
+                        {prod ? "Live" : l.group}
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "showCalendar",
+      icon: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
+      title: "Calendar & Events",
+      sub: `Allow access to shared events, milestones and important dates. ${sharedEvents} upcoming ${sharedEvents === 1 ? "event" : "events"} shared (turn on Show in the intern portal on an event).`,
+    },
+    {
+      key: "showOnboarding",
+      icon: "M4 4h16v16H4zM8 12l3 3 5-6",
+      title: "Onboarding",
+      sub: "Give access to the onboarding checklist and required documents. Turn off for interns who joined before onboarding started.",
+    },
+    {
+      key: "showLearning",
+      icon: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11",
+      title: "Learning Library",
+      sub: `Allow access to shared learning folders and notes (e.g. API, authentication, backend). ${pa.learningFolders.filter((f) => allFolders.includes(f)).length} of ${allFolders.length} folders shared.`,
+      detail: (
+        <>
+          {allFolders.length ? (
+            <ul className="mt-2 grid gap-0.5 pl-1 sm:grid-cols-2">
+              {allFolders.map((f) => (
+                <li key={f}>
+                  <label className="flex min-h-[38px] cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-pink-50/60">
+                    <input
+                      type="checkbox"
+                      checked={pa.learningFolders.includes(f)}
+                      onChange={(e) =>
+                        save({
+                          learningFolders: e.target.checked
+                            ? [...pa.learningFolders, f]
+                            : pa.learningFolders.filter((x) => x !== f),
+                        })
+                      }
+                      className="h-4 w-4 accent-pink-600"
+                    />
+                    <span className="text-sm">{f}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-slate-400">
+              No learning folders yet.
+            </p>
+          )}
+        </>
+      ),
+    },
+  ];
+  const isOn = (k: (typeof rows)[number]["key"]) =>
+    k === "showOnboarding" ? pa.showOnboarding : pa[k] !== false;
+
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="min-w-0 space-y-4">
-        <Card className="p-5">
-          <Head
-            icon={ICON.mail}
-            title="Sign-in"
-            sub={`${name} signs in with this Google account`}
-            right={
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${scls}`}
-              >
-                {sl}
-              </span>
-            }
-          />
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-[220px] flex-1">
-              <span className="mb-1 block text-[13px] text-[#4b4769]">
-                Google email
-              </span>
-              <input
-                type="email"
-                className={inputCls}
-                value={em}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@gmail.com"
-              />
-            </label>
-            {pa.status === "active" ? (
-              <>
-                {email !== null && email.trim().toLowerCase() !== pa.email && (
-                  <button
-                    disabled={!emailOk}
-                    onClick={grant}
-                    className="min-h-[42px] rounded-xl bg-[#1e1b3a] px-4 text-sm font-medium text-white disabled:opacity-40"
-                  >
-                    Save email
-                  </button>
-                )}
-                <button
-                  onClick={copy}
-                  className="min-h-[42px] rounded-xl border border-[#ece6f0] bg-white px-4 text-sm font-medium hover:bg-pink-50"
-                >
-                  {copied ? "Copied ✓" : "Copy portal link"}
-                </button>
-              </>
-            ) : (
-              <button
-                disabled={!emailOk}
-                onClick={grant}
-                className="min-h-[42px] rounded-xl bg-pink-600 px-4 text-sm font-semibold text-white hover:bg-pink-700 disabled:opacity-40"
-              >
-                {pa.status === "revoked"
-                  ? "Give access again"
-                  : "Give portal access"}
-              </button>
-            )}
-          </div>
-          <p className="mt-3 text-sm text-slate-600">
-            {pa.status === "active" ? (
-              <>Active since {fmt(pa.since)}. </>
-            ) : pa.status === "revoked" ? (
-              <>Revoked on {fmt(pa.revokedAt)}. </>
-            ) : null}
-            Access ends automatically on <b>{fmt(i.endDate)}</b> (internship end
-            date).
-          </p>
-          <p className="mt-2 text-xs text-slate-500">
-            They open the same OrvexaPath address and press{" "}
-            <b>Sign in with Google</b>. Changes here reach their portal a few
-            seconds after you make them, while OrvexaPath is open.
-          </p>
-          <a
-            href={`/portal?as=${i.id}`}
-            className="mt-3 inline-flex min-h-[40px] items-center rounded-xl bg-teal-600 px-4 text-sm font-semibold text-white hover:bg-teal-700"
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-pink-100 bg-pink-50/50 p-5">
+        <span className="flex h-12 w-12 flex-none items-center justify-center rounded-xl border border-pink-200 bg-white text-pink-600">
+          <svg
+            viewBox="0 0 24 24"
+            className="h-6 w-6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
           >
-            Preview {name}&apos;s portal →
-          </a>
-        </Card>
+            <path d="M3 5h18v12H3zM8 21h8M12 17v4" />
+          </svg>
+        </span>
+        <span className="min-w-0 flex-1">
+          <b className="block text-lg font-semibold">Intern Portal Preview</b>
+          <span className="text-sm text-slate-600">
+            See what {name} can access in the intern portal.
+          </span>
+        </span>
+        <a
+          href={`/portal?as=${i.id}`}
+          className="inline-flex min-h-[42px] items-center rounded-xl border border-pink-300 bg-white px-4 text-sm font-semibold text-pink-700 hover:bg-pink-50"
+        >
+          Open portal preview ↗
+        </a>
+      </div>
 
-        <NoteCard i={i} />
-        <EmailCard i={i} />
-
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Card className={`p-5 ${off ? "opacity-70" : ""}`}>
           <Head
             icon={ICON.layers}
-            title={`What ${name} can see`}
-            sub="Untick anything to hide it from their portal"
+            title="Content Permissions"
+            sub={`Manage what ${name} can access in the intern portal.`}
           />
-          <div className="divide-y divide-[#f4eef3]">
-            <div className="pb-4">
-              <b className="block text-[15px] font-semibold">
-                {projects.length > 1 ? "Projects" : "Project"}:{" "}
-                {projects.map((p) => p.name).join(" + ") || "none yet"}
-              </b>
-              <span className="text-xs text-slate-500">
-                {projects.length
-                  ? "Name, phase, versions, progress and modules"
-                  : "Set a project in Edit profile"}
-              </span>
-            </div>
-            <div className="py-4">
-              <div className="flex items-center gap-3">
-                <span className="min-w-0 flex-1">
-                  <b className="block text-[15px] font-semibold">
-                    Project links
-                  </b>
-                  <span className="text-xs text-slate-500">
-                    {links.length
-                      ? `${links.filter((l) => !pa.hiddenLinks.includes(l.id)).length} of ${links.length} links shared`
-                      : "This project has no links yet"}
-                  </span>
-                </span>
-              </div>
-              {links.length > 0 && (
-                <ul className="mt-2 space-y-0.5 pl-1">
-                  {links.map((l) => {
-                    const shown = !pa.hiddenLinks.includes(l.id);
-                    const prod = /prod|live/i.test(`${l.name} ${l.group}`);
-                    return (
-                      <li key={l.id}>
-                        <label className="flex min-h-[38px] cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-pink-50/60">
-                          <input
-                            type="checkbox"
-                            checked={shown}
-                            onChange={(e) =>
-                              save({
-                                hiddenLinks: e.target.checked
-                                  ? pa.hiddenLinks.filter((x) => x !== l.id)
-                                  : [...pa.hiddenLinks, l.id],
-                              })
-                            }
-                            className="h-4 w-4 accent-pink-600"
-                          />
-                          <span className="min-w-0 flex-1 truncate text-sm">
-                            {l.name}
-                            {projects.length > 1 && (
-                              <span className="text-xs text-slate-400">
-                                {" "}
-                                · {l.project}
-                              </span>
-                            )}
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${prod ? "bg-red-100 text-red-800" : "bg-[#f1eef6] text-[#4b4769]"}`}
-                          >
-                            {prod ? "Live" : l.group}
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              <p className="mt-2 text-xs text-slate-500">
-                Credentials are never shown in the portal. Paste the link to the
-                credentials page instead, as a project link.
-              </p>
-            </div>
-            <div className="py-4">
-              <b className="block text-[15px] font-semibold">
-                Calendar and general links
-              </b>
-              <span className="block text-xs text-slate-500">
-                {sharedEvents} upcoming{" "}
-                {sharedEvents === 1 ? "event is" : "events are"} shown to them
-                (set <b>Show in the intern portal</b> on an event).{" "}
-                {sharedLinks} general{" "}
-                {sharedLinks === 1 ? "link is" : "links are"} shared (tick{" "}
-                <b>Share with interns</b> on the Links page).
-              </span>
-            </div>
-            <div className="py-4">
-              <b className="block text-[15px] font-semibold">
-                Tasks assigned to {name}
-              </b>
-              <span className="text-xs text-slate-500">
-                Always shown: only their own tasks
-                {pa.perms.seeTeam
-                  ? ", plus team-mates' tasks on the same project (read only)"
-                  : ""}
-                .
-              </span>
-            </div>
-            <label className="flex cursor-pointer items-center gap-3 py-4">
-              <span className="min-w-0 flex-1">
-                <b className="block text-[15px] font-semibold">
-                  Onboarding checklist and docs
-                </b>
-                <span className="text-xs text-slate-500">
-                  Their checklist and the onboarding documents
-                </span>
-              </span>
-              <Toggle
-                on={pa.showOnboarding}
-                onChange={(v) => save({ showOnboarding: v })}
-                label="Show onboarding"
-              />
-            </label>
-            <div className="pt-4">
-              <b className="block text-[15px] font-semibold">Learning notes</b>
-              <span className="text-xs text-slate-500">
-                Pick folders to share (
-                {
-                  pa.learningFolders.filter((f) => allFolders.includes(f))
-                    .length
-                }{" "}
-                of {allFolders.length})
-              </span>
-              {allFolders.length ? (
-                <ul className="mt-2 grid gap-0.5 pl-1 sm:grid-cols-2">
-                  {allFolders.map((f) => (
-                    <li key={f}>
-                      <label className="flex min-h-[38px] cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-pink-50/60">
-                        <input
-                          type="checkbox"
-                          checked={pa.learningFolders.includes(f)}
-                          onChange={(e) =>
-                            save({
-                              learningFolders: e.target.checked
-                                ? [...pa.learningFolders, f]
-                                : pa.learningFolders.filter((x) => x !== f),
-                            })
-                          }
-                          className="h-4 w-4 accent-pink-600"
-                        />
-                        <span className="text-sm">{f}</span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-2 text-sm text-slate-400">
-                  No learning folders yet.
-                </p>
-              )}
-            </div>
-          </div>
+          <ul className="space-y-2.5">
+            {rows.map((r) => {
+              const on = isOn(r.key);
+              return (
+                <li
+                  key={r.key}
+                  className="rounded-xl border border-[#efe9f3] bg-white px-4 py-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 flex-none items-center justify-center rounded-lg bg-pink-50 text-pink-600">
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-[18px] w-[18px]"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d={r.icon} />
+                      </svg>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <b className="block text-[15px] font-semibold">
+                        {r.title}
+                      </b>
+                      <span className="text-xs text-slate-500">{r.sub}</span>
+                    </span>
+                    <Toggle
+                      on={on}
+                      onChange={(v) => save({ [r.key]: v })}
+                      label={r.title}
+                    />
+                  </div>
+                  {on && r.detail && (
+                    <div className="mt-2 border-t border-[#f4eef3] pt-2">
+                      {r.detail}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-3 text-xs text-slate-500">
+            Their own tasks are always shown
+            {pa.perms.seeTeam
+              ? ", plus team-mates' tasks on the same project (read only)"
+              : ""}
+            . {sharedLinks} general{" "}
+            {sharedLinks === 1 ? "link follows" : "links follow"}{" "}
+            <b>Share with interns</b> on the Links page.
+          </p>
         </Card>
+
+        <aside className="min-w-0 space-y-4">
+          {pa.status === "active" ? (
+            <div className="rounded-2xl border border-red-200 bg-red-50/70 p-5">
+              <b className="flex items-center gap-2 text-lg text-red-700">
+                ⚠ Danger Zone
+              </b>
+              <b className="mt-2 block text-[15px] text-[#1e1b3a]">
+                Revoke portal access
+              </b>
+              <span className="mt-1 block text-sm text-slate-600">
+                Disable {name}&apos;s access to the intern portal while keeping
+                their task history, submissions and records.
+              </span>
+              <button
+                onClick={revoke}
+                className="mt-4 min-h-[44px] w-full rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                ⊘ Revoke portal access
+              </button>
+            </div>
+          ) : null}
+          <Card className="p-5">
+            <Head
+              icon={ICON.mail}
+              title="Sign-in"
+              sub={`${name} signs in with this Google account`}
+              right={
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${scls}`}
+                >
+                  {sl}
+                </span>
+              }
+            />
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="min-w-[220px] flex-1">
+                <span className="mb-1 block text-[13px] text-[#4b4769]">
+                  Google email
+                </span>
+                <input
+                  type="email"
+                  className={inputCls}
+                  value={em}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@gmail.com"
+                />
+              </label>
+              {pa.status === "active" ? (
+                <>
+                  {email !== null &&
+                    email.trim().toLowerCase() !== pa.email && (
+                      <button
+                        disabled={!emailOk}
+                        onClick={grant}
+                        className="min-h-[42px] rounded-xl bg-[#1e1b3a] px-4 text-sm font-medium text-white disabled:opacity-40"
+                      >
+                        Save email
+                      </button>
+                    )}
+                  <button
+                    onClick={copy}
+                    className="min-h-[42px] rounded-xl border border-[#ece6f0] bg-white px-4 text-sm font-medium hover:bg-pink-50"
+                  >
+                    {copied ? "Copied ✓" : "Copy portal link"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  disabled={!emailOk}
+                  onClick={grant}
+                  className="min-h-[42px] rounded-xl bg-pink-600 px-4 text-sm font-semibold text-white hover:bg-pink-700 disabled:opacity-40"
+                >
+                  {pa.status === "revoked"
+                    ? "Give access again"
+                    : "Give portal access"}
+                </button>
+              )}
+            </div>
+            <p className="mt-3 text-sm text-slate-600">
+              {pa.status === "active" ? (
+                <>Active since {fmt(pa.since)}. </>
+              ) : pa.status === "revoked" ? (
+                <>Revoked on {fmt(pa.revokedAt)}. </>
+              ) : null}
+              Access ends automatically on <b>{fmt(i.endDate)}</b> (internship
+              end date).
+            </p>
+            <p className="mt-2 text-xs text-slate-500">
+              They open the same OrvexaPath address and press{" "}
+              <b>Sign in with Google</b>. Changes here reach their portal a few
+              seconds after you make them, while OrvexaPath is open.
+            </p>
+          </Card>
+        </aside>
       </div>
 
-      <aside className="min-w-0 space-y-4">
+      <h2 className="pt-2 text-lg font-semibold">More settings</h2>
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <Card className={`p-5 ${off ? "opacity-70" : ""}`}>
           <Head icon={ICON.shield} title={`What ${name} can do`} />
           <ul className="space-y-1">
@@ -642,6 +711,8 @@ export function PortalAccessTab({ i }: { i: Intern }) {
             ))}
           </ul>
         </Card>
+        <NoteCard i={i} />
+        <EmailCard i={i} />
         <Card className="p-5">
           <Head
             icon={ICON.tasks}
@@ -663,21 +734,7 @@ export function PortalAccessTab({ i }: { i: Intern }) {
             </li>
           </ol>
         </Card>
-        {pa.status === "active" && (
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-5">
-            <b className="block text-[15px] text-red-900">Remove access now</b>
-            <span className="mt-1 block text-sm text-red-800">
-              They are signed out at once. Their task history stays with you.
-            </span>
-            <button
-              onClick={revoke}
-              className="mt-3 min-h-[40px] rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700"
-            >
-              Revoke access
-            </button>
-          </div>
-        )}
-      </aside>
+      </div>
     </div>
   );
 }
