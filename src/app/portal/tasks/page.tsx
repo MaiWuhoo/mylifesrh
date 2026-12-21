@@ -1,6 +1,7 @@
 "use client";
 
 import { ExtensionBox } from "@/components/portal/extensionBox";
+import { TaskDates } from "@/components/taskDates";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import {
@@ -416,6 +417,8 @@ function Detail({
           </span>
         </div>
       )}
+
+      <TaskDates t={t} />
 
       <ExtensionBox t={t} />
 

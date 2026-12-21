@@ -1,5 +1,5 @@
 import { pendingExt } from "./extensions";
-import { iso, onProject, overdue, shortName } from "./format";
+import { deliveredOn, iso, onProject, overdue, shortName } from "./format";
 import { projectMilestones } from "./milestones";
 import type {
   Db,
@@ -140,10 +140,9 @@ export function buildParts(
   };
   const open = (t: Task) => t.status !== "Complete" && t.status !== "Backlog";
   const ts = db.tasks.filter((t) => t.projectId && pids.has(t.projectId));
+  // counted in the week it was handed in (sent for review), else the week it was completed
   const doneIn = (t: Task) =>
-    t.status === "Complete" &&
-    day(t.completedAt) >= from &&
-    day(t.completedAt) <= to;
+    t.status === "Complete" && deliveredOn(t) >= from && deliveredOn(t) <= to;
   const dueNext = (t: Task) =>
     t.status !== "Complete" &&
     !!t.dueDate &&
@@ -182,7 +181,7 @@ export function buildParts(
   /** "Done 2 days late", "Extended once" … for the Remarks column. */
   const remarkDone = (t: Task) => {
     const out: string[] = [];
-    const c = day(t.completedAt);
+    const c = deliveredOn(t);
     if (t.dueDate && c && c > t.dueDate) {
       const n = daysApart(t.dueDate, c);
       out.push(`Done ${n} day${n === 1 ? "" : "s"} late`);

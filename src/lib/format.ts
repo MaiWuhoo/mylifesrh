@@ -57,8 +57,11 @@ export const overdue = (t: Task) =>
   !!t.dueDate &&
   t.dueDate < today();
 /** The day the work was handed in: the review submission, else the day it was completed. */
-export const deliveredOn = (t: Task) =>
-  (t.submittedAt || t.completedAt || "").slice(0, 10);
+export const deliveredOn = (t: Task) => {
+  const v = t.submittedAt || t.completedAt || "";
+  // submittedAt is a UTC timestamp: use the local day it was sent
+  return v.length > 10 ? iso(new Date(v)) : v;
+};
 /** null when there is no due date or it is not finished. */
 export const onTime = (t: Task) =>
   t.status !== "Complete" || !t.dueDate ? null : deliveredOn(t) <= t.dueDate;

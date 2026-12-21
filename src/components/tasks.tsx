@@ -36,6 +36,7 @@ import { useData } from "./providers/DataProvider";
 import { useRo } from "./providers/ReadOnly";
 import { useExtensionReview } from "./extension";
 import { pendingExt } from "@/lib/extensions";
+import { TaskDates } from "./taskDates";
 import { useUi } from "./providers/UiProvider";
 import { Badge, Btn, Field, Icon, inputCls } from "./ui";
 
@@ -253,6 +254,7 @@ function TaskForm({
           </button>
         </div>
       )}
+      {task && <TaskDates t={task} />}
       <Field label="Task">
         <input
           className={inputCls}
@@ -770,6 +772,7 @@ function TaskPeek({
           </div>
         ))}
       </dl>
+      <TaskDates t={task} />
       {mine ? (
         <Link
           href={`/portal/tasks?task=${task.id}`}
