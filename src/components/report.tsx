@@ -40,8 +40,8 @@ export function ReportTable({
 }) {
   const numbered = s.cols[0] === "No.";
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[760px] border-collapse text-[13px]">
+    <div className="overflow-x-auto print:overflow-visible">
+      <table className="report-table w-full min-w-[760px] border-collapse text-[13px] print:min-w-0">
         <thead>
           <tr className="bg-[#fdf2f8] text-left">
             {s.cols.map((c) => (
@@ -61,7 +61,7 @@ export function ReportTable({
         </thead>
         <tbody>
           {s.rows.map((row, ri) => (
-            <tr key={ri} className="align-top">
+            <tr key={ri} className="break-inside-avoid align-top">
               {row.map((c, ci) => (
                 <td key={ci} className="border border-[#f1e4ee] px-2.5 py-1.5">
                   {edit && !(numbered && ci === 0) ? (

@@ -313,9 +313,9 @@ function ReportView({ r }: { r: WeeklyReport }) {
         </pre>
       ) : (
         <article
-          className={`${card} space-y-6 p-5 sm:p-8 print:border-0 print:p-0`}
+          className={`${card} space-y-6 p-5 sm:p-8 print:block print:border-0 print:p-0`}
         >
-          <header className="grid gap-x-8 gap-y-1.5 text-[15px] sm:grid-cols-2">
+          <header className="grid grid-cols-1 gap-x-8 gap-y-1.5 text-[15px] sm:grid-cols-2 print:grid-cols-2 print:text-[12px]">
             <p>
               <b>Week:</b> {r.week} · {rangeLabel(r)}
             </p>
@@ -355,7 +355,7 @@ function ReportView({ r }: { r: WeeklyReport }) {
           </header>
 
           {parts.map((pt, pi) => (
-            <section key={pt.key} className="space-y-4 break-inside-avoid-page">
+            <section key={pt.key} className="report-part space-y-4">
               <div className="border-b-2 border-pink-200 pb-1.5">
                 <h2 className="text-lg font-bold text-[#1e1b3a]">{pt.title}</h2>
                 <p className="text-[13px] italic text-[#4b4769]">{pt.note}</p>

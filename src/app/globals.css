@@ -45,6 +45,11 @@ textarea {
   body { background: #fff !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .fade { animation: none; }
+  /* Weekly report: tables fit the A4 width, rows don't split across pages */
+  .report-table { font-size: 10.5px; table-layout: auto; }
+  .report-table th, .report-table td { padding: 3px 5px !important; overflow-wrap: anywhere; }
+  .report-table thead { display: table-header-group; }
+  .report-part h2, .report-part h3 { break-after: avoid; }
 }
 
 /* Intern portal: the mentor's screens shown in teal instead of pink. */
