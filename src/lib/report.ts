@@ -1,5 +1,5 @@
 import { pendingExt } from "./extensions";
-import { deliveredOn, iso, onProject, overdue, shortName } from "./format";
+import { deliveredOn, iso, onProject, shortName, today } from "./format";
 import { projectMilestones } from "./milestones";
 import type {
   Db,
@@ -138,16 +138,26 @@ export function buildParts(
       : undefined;
     return i ? shortName(i) : "Me";
   };
-  const open = (t: Task) => t.status !== "Complete" && t.status !== "Backlog";
+  // A report can be for a past week: judge tasks as they stood at that meeting.
+  const asOf = meeting < today() ? meeting : today();
+  /** Finished before the meeting (handed in or completed). */
+  const doneBy = (t: Task) =>
+    t.status === "Complete" && deliveredOn(t) < meeting;
+  /** Created by the meeting day (leaves out tasks added later, for past weeks). */
+  const existed = (t: Task) => !t.createdAt || day(t.createdAt) <= meeting;
+  const open = (t: Task) => existed(t) && !doneBy(t) && t.status !== "Backlog";
+  const late = (t: Task) =>
+    open(t) &&
+    t.status !== "In Review" &&
+    !!t.dueDate &&
+    t.dueDate < asOf &&
+    !(t.status === "Complete" && deliveredOn(t) <= t.dueDate);
   const ts = db.tasks.filter((t) => t.projectId && pids.has(t.projectId));
   // counted in the week it was handed in (sent for review), else the week it was completed
   const doneIn = (t: Task) =>
     t.status === "Complete" && deliveredOn(t) >= from && deliveredOn(t) <= to;
   const dueNext = (t: Task) =>
-    t.status !== "Complete" &&
-    !!t.dueDate &&
-    t.dueDate >= meeting &&
-    t.dueDate <= nextEnd;
+    open(t) && !!t.dueDate && t.dueDate >= meeting && t.dueDate <= nextEnd;
   const byProj = (a: Task, b: Task) =>
     pn(a.projectId).localeCompare(pn(b.projectId)) ||
     (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9");
@@ -256,7 +266,7 @@ export function buildParts(
     .filter(
       (t) =>
         open(t) &&
-        (overdue(t) ||
+        (late(t) ||
           soon(t) ||
           soon(t) ||
           t.priority === "High" ||
@@ -266,7 +276,7 @@ export function buildParts(
     )
     .map((t) => ({
       t,
-      type: overdue(t)
+      type: late(t)
         ? "Overdue"
         : t.status === "In Review"
           ? "Pending review"
@@ -277,7 +287,7 @@ export function buildParts(
               : t.priority === "High"
                 ? "High priority"
                 : "Due soon",
-      rank: overdue(t) ? 0 : t.priority === "High" ? 1 : soon(t) ? 2 : 3,
+      rank: late(t) ? 0 : t.priority === "High" ? 1 : soon(t) ? 2 : 3,
     }))
     .sort((a, b) => a.rank - b.rank || byProj(a.t, b.t))
     .slice(0, 15)
@@ -293,14 +303,14 @@ export function buildParts(
   /* 4. Resource allocation */
   const manpower = projects.map((p) => {
     const pt = db.tasks.filter((t) => t.projectId === p.id);
-    const late = pt.filter(overdue).length;
+    const lateN = pt.filter(late).length;
     const hold = pt.filter((t) => t.status === "On Hold").length;
     return [
       p.name,
       team(p).join(", "),
       String(pt.filter(open).length),
       String(pt.filter(dueNext).length),
-      [late ? `${late} overdue` : "", hold ? `${hold} on hold` : ""]
+      [lateN ? `${lateN} overdue` : "", hold ? `${hold} on hold` : ""]
         .filter(Boolean)
         .join(" · "),
     ];
@@ -358,7 +368,7 @@ export function buildParts(
 
   /* 5. Issues & blockers */
   const issues = ts
-    .filter((t) => t.status !== "Complete")
+    .filter((t) => existed(t) && !doneBy(t))
     .map((t) => {
       const w = t.waitingOn
         ? db.tasks.find((x) => x.id === t.waitingOn && x.status !== "Complete")
@@ -376,7 +386,7 @@ export function buildParts(
         : null;
     })
     .filter((r): r is string[] => !!r);
-  for (const t of ts.filter((x) => open(x) && overdue(x) && !pendingExt(x))) {
+  for (const t of ts.filter((x) => open(x) && late(x) && !pendingExt(x))) {
     const n = daysApart(
       t.dueDate!,
       iso(new Date()) < meeting ? iso(new Date()) : meeting,
@@ -435,8 +445,7 @@ export function buildParts(
           risk:
             m.overdue ||
             db.tasks.some(
-              (t) =>
-                t.projectId === p.id && t.milestoneId === m.id && overdue(t),
+              (t) => t.projectId === p.id && t.milestoneId === m.id && late(t),
             ),
         })),
     )

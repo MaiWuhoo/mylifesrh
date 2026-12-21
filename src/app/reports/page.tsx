@@ -11,6 +11,7 @@ import {
   dm,
   mondayOnOrAfter,
   newReport,
+  periodOf,
   rangeLabel,
   realRows,
   REPORT_HOUR,
@@ -45,10 +46,18 @@ export default function ReportsPage() {
   const hasNext = list.some((r) => r.meeting === next);
   const time = `${REPORT_HOUR}:${String(REPORT_MINUTE).padStart(2, "0")} AM`;
 
-  const make = async () => {
+  // past Mondays (last 12 weeks) that have no report yet, newest first
+  const past = Array.from({ length: 12 }, (_, k) => {
+    const d = new Date(next + "T00:00:00");
+    d.setDate(d.getDate() - 7 * (k + 1));
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }).filter((m) => !list.some((r) => r.meeting === m));
+  const [pastPick, setPastPick] = useState("");
+
+  const make = async (meeting = next) => {
     setBusy(true);
     try {
-      const id = await add("reports", newReport(db, next, false));
+      const id = await add("reports", newReport(db, meeting, false));
       toast("Report filled in from your tasks");
       router.push(`/reports/${id}`);
     } catch (e) {
@@ -72,11 +81,43 @@ export default function ReportsPage() {
             A new one is filled in every Monday at {time} for the week before.
           </p>
         </div>
+        {past.length > 0 && (
+          <div className="flex items-center gap-2">
+            <label className="sr-only" htmlFor="past-week">
+              Report for a past week
+            </label>
+            <select
+              id="past-week"
+              value={pastPick}
+              onChange={(e) => setPastPick(e.target.value)}
+              className="min-h-[44px] rounded-xl border border-[#e7e1ee] bg-white px-3 text-sm"
+            >
+              <option value="">Past week…</option>
+              {past.map((m) => {
+                const p = periodOf(m);
+                return (
+                  <option key={m} value={m}>
+                    Week {p.week} · Mon {dm(m)} meeting (
+                    {rangeLabel({ from: p.from, to: p.to })})
+                  </option>
+                );
+              })}
+            </select>
+            <button
+              type="button"
+              disabled={busy || !pastPick}
+              onClick={() => make(pastPick)}
+              className="min-h-[44px] rounded-xl border border-pink-300 bg-white px-4 text-sm font-semibold text-pink-700 hover:bg-pink-50 disabled:opacity-50"
+            >
+              Fill in
+            </button>
+          </div>
+        )}
         {!hasNext && (
           <button
             type="button"
             disabled={busy}
-            onClick={make}
+            onClick={() => make()}
             className="min-h-[44px] rounded-xl bg-pink-600 px-4 text-sm font-semibold text-white hover:bg-pink-700 disabled:opacity-50"
           >
             + Fill in report for Mon {dm(next)}
