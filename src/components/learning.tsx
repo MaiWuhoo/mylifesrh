@@ -1111,7 +1111,7 @@ export function NoteDetail({
           </dl>
 
           <div className="mt-5 space-y-5">
-            {k === "link" && n.url && safeUrl(n.url) && (
+            {n.url && safeUrl(n.url) && (
               <a
                 href={n.url}
                 target="_blank"
