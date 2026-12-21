@@ -7,6 +7,7 @@ import { useRo } from "@/components/providers/ReadOnly";
 import { useUi } from "@/components/providers/UiProvider";
 import { TaskRow, useTaskActions } from "@/components/tasks";
 import {
+  daysBetween,
   fmt,
   iso,
   onProject,
@@ -79,6 +80,28 @@ const mPct = (m: MilestoneView) =>
 
 /* ------------------------------ section ------------------------------ */
 /** Project timeline on the project page, one version at a time. Status and progress come from the linked tasks. */
+/** Finished late or early against the milestone's end date. */
+export function doneTiming(
+  m: MilestoneView,
+): { label: string; late: boolean } | null {
+  if (m.status !== "Completed" || !m.doneOn || !m.end) return null;
+  const d = daysBetween(m.end, m.doneOn.slice(0, 10));
+  if (d > 0) return { label: `Late ${d}d`, late: true };
+  if (d < 0) return { label: `Early ${-d}d`, late: false };
+  return null;
+}
+function TimingTag({ m }: { m: MilestoneView }) {
+  const x = doneTiming(m);
+  if (!x) return null;
+  return (
+    <span
+      className={`flex-none rounded px-1 text-[10px] font-bold ${x.late ? "bg-red-50 text-red-700" : "bg-green-50 text-green-700"}`}
+    >
+      {x.label}
+    </span>
+  );
+}
+
 export function MilestoneSection({ p }: { p: Project }) {
   const ro = useRo();
   const { db, patch } = useData();
@@ -100,6 +123,29 @@ export function MilestoneSection({ p }: { p: Project }) {
   const versions = groups.map((g) => g.key).filter(Boolean);
   const save = (d: Partial<Project>) => patch("projects", p.id, d);
   const saveList = (list: Milestone[]) => save({ milestones: list });
+  /** Marks a milestone done (today) or not done, without opening the form. */
+  const toggleDone = async (m: MilestoneView) => {
+    const open = db.tasks.filter(
+      (t) => t.milestoneId === m.id && t.status !== "Complete",
+    ).length;
+    if (
+      !m.manual &&
+      open &&
+      !(await confirm(
+        <>
+          <b>{m.title}</b> still has {open} open task(s). Mark it done anyway?
+        </>,
+        { title: "Mark as done", yes: "Mark as done" },
+      ))
+    )
+      return;
+    await saveList(
+      raw.map((x) =>
+        x.id === m.id ? { ...x, doneOn: m.manual ? null : today() } : x,
+      ),
+    );
+    toast(m.manual ? "Marked as not done" : "Marked as done");
+  };
   const ptasks = db.tasks.filter((t) => t.projectId === p.id);
 
   const doneGroups = groups.filter((g) => g.done);
@@ -570,15 +616,32 @@ export function MilestoneSection({ p }: { p: Project }) {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex items-start justify-between gap-1">
-                          <b className="text-sm leading-snug">{m.title}</b>
+                          <b
+                            className={`text-sm leading-snug ${m.status === "Completed" ? "text-slate-500" : ""}`}
+                          >
+                            {m.title}
+                          </b>
                           <span
                             className={`flex-none rounded-full px-2 py-0.5 text-[10px] font-semibold ${m.overdue ? "bg-red-50 text-red-700" : ST_CHIP[m.status]}`}
                           >
                             {m.overdue ? "Overdue" : m.status}
                           </span>
                         </span>
-                        <span className="block text-xs text-slate-500">
+                        <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
                           {m.kind}
+                          {m.status === "Completed" && m.doneOn && (
+                            <>
+                              {" "}
+                              · done{" "}
+                              {new Date(
+                                m.doneOn.slice(0, 10) + "T00:00:00",
+                              ).toLocaleDateString("en-GB", {
+                                day: "numeric",
+                                month: "short",
+                              })}
+                            </>
+                          )}
+                          <TimingTag m={m} />
                         </span>
                         <span className="mt-0.5 flex justify-between text-xs">
                           <span>📅 {range(m)}</span>
@@ -586,7 +649,7 @@ export function MilestoneSection({ p }: { p: Project }) {
                         </span>
                         <span className="mt-1 block h-1 rounded-full bg-slate-100">
                           <span
-                            className={`block h-1 rounded-full ${KIND_BAR[m.kind] ?? "bg-pink-400"}`}
+                            className={`block h-1 rounded-full ${m.status === "Completed" ? "bg-green-500" : (KIND_BAR[m.kind] ?? "bg-pink-400")}`}
                             style={{ width: `${pc}%` }}
                           />
                         </span>
@@ -690,8 +753,16 @@ export function MilestoneSection({ p }: { p: Project }) {
                                 <span className="w-3 text-slate-400">
                                   {kids.length ? (opened ? "▾" : "▸") : ""}
                                 </span>
-                                <span className={KIND_DOT[m.kind]}>◆</span>
-                                <span className="truncate">{m.title}</span>
+                                {m.status === "Completed" ? (
+                                  <span className="text-green-600">✓</span>
+                                ) : (
+                                  <span className={KIND_DOT[m.kind]}>◆</span>
+                                )}
+                                <span
+                                  className={`truncate ${m.status === "Completed" ? "text-slate-400" : ""}`}
+                                >
+                                  {m.title}
+                                </span>
                               </button>
                               <div className="relative h-6">
                                 {a && b && (
@@ -699,10 +770,19 @@ export function MilestoneSection({ p }: { p: Project }) {
                                     type="button"
                                     onClick={() => setSel(m.id)}
                                     title={`${m.title} · ${range(m)}`}
-                                    className={`absolute top-0 flex h-6 items-center overflow-hidden rounded-md px-1.5 text-[10px] font-bold text-white ${KIND_BAR[m.kind] ?? "bg-pink-400"} ${m.status === "Completed" ? "opacity-70" : ""}`}
+                                    className={`absolute top-0 flex h-6 items-center gap-1 overflow-hidden whitespace-nowrap rounded-md px-1.5 text-[10px] font-bold text-white ${m.status === "Completed" ? "bg-green-500" : (KIND_BAR[m.kind] ?? "bg-pink-400")}`}
                                     style={bar(a, b)}
                                   >
-                                    {mPct(m)}%
+                                    {m.status === "Completed"
+                                      ? "✓ Done"
+                                      : `${mPct(m)}%`}
+                                    {doneTiming(m) && (
+                                      <span
+                                        className={`rounded px-1 ${doneTiming(m)!.late ? "bg-red-600" : "bg-green-700"}`}
+                                      >
+                                        {doneTiming(m)!.label}
+                                      </span>
+                                    )}
                                   </button>
                                 )}
                               </div>
@@ -776,7 +856,22 @@ export function MilestoneSection({ p }: { p: Project }) {
                     )}
                   </div>
                   {!ro.on && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      {picked.status === "Completed" && !picked.manual ? (
+                        <span className="flex min-h-[40px] items-center rounded-xl bg-green-50 px-3 text-sm font-semibold text-green-700">
+                          ✓ Done (all its tasks are complete)
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => toggleDone(picked)}
+                          className={`min-h-[40px] rounded-xl px-3 text-sm font-semibold ${picked.manual ? "border border-slate-300 bg-white text-slate-700" : "bg-green-600 text-white hover:bg-green-700"}`}
+                        >
+                          {picked.manual
+                            ? "Mark as not done"
+                            : "✓ Mark as done"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -1510,7 +1605,7 @@ function MilestoneForm({
           <b>Mark as completed by hand</b>
           <span className="block text-xs text-slate-500">
             {links.length
-              ? `Not needed: it completes by itself when its ${links.length} task(s) are done.`
+              ? `It also completes by itself when its ${links.length} task(s) are done. Tick this to finish it now.`
               : "Only for a milestone with no tasks, such as a release."}
           </span>
         </span>
