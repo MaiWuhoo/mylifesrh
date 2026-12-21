@@ -185,11 +185,19 @@ export function sharedNotes(db: Db, i: Intern): PortalNote[] {
     i.portal?.showLearning === false ? [] : (i.portal?.learningFolders ?? []),
   );
   return db.learnings
-    .filter((n) => n.stage && folders.has(n.stage) && !n.hidden && !n.draft)
+    .filter(
+      (n) =>
+        !n.hidden &&
+        !n.draft &&
+        // notes in a shared folder, plus notes not in any folder
+        (n.stage?.trim()
+          ? folders.has(n.stage)
+          : i.portal?.showLearning !== false),
+    )
     .map((n) => ({
       id: n.id,
       title: n.title,
-      folder: n.stage ?? "",
+      folder: (n.stage ?? "").trim(),
       category: n.category,
       date: n.date,
       createdAt: n.createdAt ?? "",

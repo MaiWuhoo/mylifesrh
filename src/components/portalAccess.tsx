@@ -463,7 +463,7 @@ export function PortalAccessTab({ i }: { i: Intern }) {
       key: "showLearning",
       icon: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11",
       title: "Learning Library",
-      sub: `Allow access to shared learning folders and notes (e.g. API, authentication, backend). ${pa.learningFolders.filter((f) => allFolders.includes(f)).length} of ${allFolders.length} folders shared.`,
+      sub: `Allow access to shared learning folders and notes (e.g. API, authentication, backend). ${pa.learningFolders.filter((f) => allFolders.includes(f)).length} of ${allFolders.length} folders shared. Notes in No folder are shared with every intern.`,
       detail: (
         <>
           {allFolders.length ? (

@@ -7,6 +7,7 @@ import {
   byUpdated,
   card,
   inFolder,
+  NO_FOLDER,
   LIB_BOOK,
   LibHead,
   LibSearch,
@@ -186,13 +187,19 @@ function PortalLearningView() {
       </div>
     );
 
-  const libFolders: LibFolder[] = folders
-    .filter((f) => folderPath(f) === path.key)
-    .map((f) => ({
-      name: f,
-      description: view.folderInfo?.[f]?.description ?? "",
-      notes: inFolder(notes, f),
-    }));
+  const loose = notes.filter((n) => !n.folder);
+  const libFolders: LibFolder[] = [
+    ...folders
+      .filter((f) => folderPath(f) === path.key)
+      .map((f) => ({
+        name: f,
+        description: view.folderInfo?.[f]?.description ?? "",
+        notes: inFolder(notes, f),
+      })),
+    ...(path.key === "general" && loose.length
+      ? [{ name: NO_FOLDER, description: "General notes.", notes: loose }]
+      : []),
+  ];
   return (
     <div className="space-y-4">
       <nav className="flex items-center gap-2 text-sm text-slate-600">
