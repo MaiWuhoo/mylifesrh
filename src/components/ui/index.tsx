@@ -6,6 +6,7 @@ import { safeUrl, stripProto } from "@/lib/format";
 /* --------------------------------- icons --------------------------------- */
 const ICONS = {
   home: <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />,
+  timeline: <path d="M3 6h8M7 12h10M5 18h7M3 3v18" />,
   reports: (
     <>
       <path d="M6 3h9l4 4v14H6z" />

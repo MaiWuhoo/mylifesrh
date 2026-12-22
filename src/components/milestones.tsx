@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useData } from "@/components/providers/DataProvider";
 import { useRo } from "@/components/providers/ReadOnly";
 import { useUi } from "@/components/providers/UiProvider";
@@ -109,6 +109,16 @@ export function MilestoneSection({ p }: { p: Project }) {
   const { openTask } = useTaskActions();
   const [sel, setSel] = useState<string | null>(null);
   const [pickedVer, setPickedVer] = useState<string | null>(null);
+  // ?ms=<id> (from the Timeline page) opens that milestone and its version
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("ms");
+    const m = id ? (p.milestones ?? []).find((x) => x.id === id) : null;
+    if (!m) return;
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setSel(m.id);
+    setPickedVer(m.version ?? "");
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [p.milestones]);
   const [scale, setScale] = useState<"day" | "week" | "month">("week");
   const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
   const [calM, setCalM] = useState(today().slice(0, 7));

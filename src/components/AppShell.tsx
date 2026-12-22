@@ -26,6 +26,7 @@ const NAV: [string, [IconName, string, string][]][] = [
       ["home", "/", "Home"],
       ["tasks", "/tasks", "Tasks"],
       ["projects", "/projects", "Projects"],
+      ["timeline", "/timeline", "Timeline"],
       ["reports", "/reports", "Reports"],
       ["clients", "/clients", "Client Data"],
       ["calendar", "/calendar", "Calendar"],
