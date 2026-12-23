@@ -19,6 +19,8 @@ interface ModalOpts {
   wide?: boolean;
   /** Extra wide, for two-column forms. */
   xl?: boolean;
+  /** Nearly full width, with no built-in header or padding (the content draws its own). */
+  huge?: boolean;
 }
 interface UiInternal {
   modal: { content: ReactNode; opts: ModalOpts } | null;
@@ -44,6 +46,7 @@ export function Modal({
   title,
   wide,
   xl,
+  huge,
   onClose,
   children,
   z = "z-50",
@@ -62,19 +65,25 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`fade max-h-[90vh] w-full overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl ${xl ? "sm:max-w-5xl" : wide ? "sm:max-w-2xl" : "sm:max-w-lg"}`}
+        className={`fade max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white shadow-xl sm:rounded-2xl ${huge ? "sm:max-w-[1240px]" : `p-5 ${xl ? "sm:max-w-5xl" : wide ? "sm:max-w-2xl" : "sm:max-w-lg"}`}`}
       >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="h-10 w-10 text-slate-400 hover:text-slate-700"
-          >
-            ✕
-          </button>
-        </div>
-        {children}
+        {huge ? (
+          children
+        ) : (
+          <>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-semibold">{title}</h2>
+              <button
+                onClick={onClose}
+                aria-label="Close"
+                className="h-10 w-10 text-slate-400 hover:text-slate-700"
+              >
+                ✕
+              </button>
+            </div>
+            {children}
+          </>
+        )}
       </div>
     </div>
   );
