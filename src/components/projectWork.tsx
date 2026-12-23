@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { detectPlatform, PLATFORM_STYLE } from "@/lib/links";
 import {
   fmt,
@@ -18,6 +18,25 @@ import {
   type SubModule,
   type Task,
 } from "@/lib/types";
+import {
+  addCount,
+  DOC_INFO,
+  docStatus,
+  docTypesOf,
+  emptyCount,
+  moduleCount,
+  pctOf,
+  projectCount,
+} from "@/lib/docs";
+import {
+  CountChips,
+  DocChip,
+  DocLegend,
+  DocTypesForm,
+  ReadyLine,
+  Ring,
+  useDocEditor,
+} from "./docStatus";
 import { useData } from "./providers/DataProvider";
 import { useUi } from "./providers/UiProvider";
 import { useRo } from "./providers/ReadOnly";
@@ -202,68 +221,6 @@ function modIcon(name: string) {
   if (/setting|config|setup/.test(n)) return MI.gear;
   return MI.layers;
 }
-const DOC_BTN = [
-  ["epic", "EPIC", MI.doc, "text-violet-700", "bg-violet-50"],
-  ["frontend", "FE", MI.code, "text-blue-600", "bg-blue-50"],
-  ["backend", "BE", MI.server, "text-violet-700", "bg-violet-50"],
-] as const;
-
-/** One documentation button: opens the link, or shows it is missing. */
-function DocLink({
-  url,
-  label,
-  d,
-  tone,
-  bg,
-  big,
-}: {
-  url?: string;
-  label: string;
-  d: string;
-  tone: string;
-  bg: string;
-  big?: boolean;
-}) {
-  const ok = !!url && !!safeUrl(url);
-  const cls = big
-    ? `flex min-h-[42px] items-center gap-2 whitespace-nowrap rounded-xl border px-3.5 text-[13px] font-bold ${ok ? "border-[#e8e2ef] bg-white text-[#1e1b3a] hover:border-pink-300 hover:shadow-sm" : "border-dashed border-[#e3deea] bg-white text-slate-400"}`
-    : `inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-bold ${ok ? `${bg} ${tone} hover:brightness-95` : "bg-slate-50 text-slate-400"}`;
-  const inner = (
-    <>
-      <span className={ok ? tone : ""}>
-        <Svg d={d} className={big ? "h-[18px] w-[18px]" : "h-4 w-4"} />
-      </span>
-      {big ? (
-        <span>
-          <span className={ok ? tone : ""}>{label}</span> Documentation
-        </span>
-      ) : (
-        label
-      )}
-      {ok && <Svg d={D.ext} className="h-4 w-4 opacity-80" />}
-    </>
-  );
-  return ok ? (
-    <a
-      href={safeUrl(url)}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={cls}
-      aria-label={`${label} documentation (opens in a new tab)`}
-    >
-      {inner}
-    </a>
-  ) : (
-    <span
-      className={cls}
-      title="No link yet"
-      aria-label={`${label}: no link yet`}
-    >
-      {inner}
-    </span>
-  );
-}
-
 export function ModulesTab({
   p,
   save,
@@ -275,12 +232,39 @@ export function ModulesTab({
   const { openModal, closeModal, toast, confirm } = useUi();
   const { openTask } = useTaskActions();
   const people = usePeople(p);
-  const [open, setOpen] = useState<string[]>(
-    p.modules[0] ? [p.modules[0].id] : [],
+  const keys = docTypesOf(p);
+  // ?mod=<id> (from the Docs tracker) opens that module.
+  const [focus] = useState(() =>
+    typeof window === "undefined"
+      ? null
+      : new URLSearchParams(window.location.search).get("mod"),
   );
+  const [open, setOpen] = useState<string[]>(() => {
+    const first = p.modules[0] ? [p.modules[0].id] : [];
+    return focus && !first.includes(focus) ? [...first, focus] : first;
+  });
+  const [missingOnly, setMissingOnly] = useState(false);
   const subs = p.modules.reduce((n, m) => n + m.subs.length, 0);
   const toggle = (id: string) =>
     setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
+  const editDoc = useDocEditor(
+    (_, d) => save(d),
+    () => people,
+  );
+  const all = projectCount(p, keys);
+
+  // ...and scrolls to it.
+  useEffect(() => {
+    if (!focus) return;
+    const t = setTimeout(
+      () =>
+        document
+          .getElementById(`mod-${focus}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      150,
+    );
+    return () => clearTimeout(t);
+  }, [focus]);
 
   const openM = (m?: Module) =>
     openModal(
@@ -316,6 +300,25 @@ export function ModulesTab({
     closeModal();
     toast("Module deleted");
   };
+  const openTypes = () =>
+    openModal(
+      <DocTypesForm
+        value={keys}
+        onCancel={closeModal}
+        onSave={async (k) => {
+          await save({ docTypes: k });
+          closeModal();
+          toast("Saved");
+        }}
+      />,
+      { title: "Documents to track" },
+    );
+
+  const hasMissing = (h: Module | SubModule) =>
+    keys.some((k) => docStatus(h, k) === "missing");
+  const shown = missingOnly
+    ? p.modules.filter((m) => moduleCount(m, keys).missing > 0)
+    : p.modules;
 
   return (
     <div className="space-y-4">
@@ -341,11 +344,63 @@ export function ModulesTab({
         )}
       </div>
 
-      {p.modules.map((m) => {
+      {p.modules.length > 0 && (
+        <>
+          <section
+            className={`${card} flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Ring pct={pctOf(all)} />
+              <span>
+                <b className="text-lg text-[#1e1b3a]">{pctOf(all)}%</b>{" "}
+                <span className="text-[13px] text-[#6b6889]">
+                  docs ready · {all.done} of {all.need}
+                </span>
+              </span>
+            </span>
+            <span className="hidden h-8 w-px bg-[#efe7f1] sm:block" />
+            <CountChips c={all} />
+            <span className="flex-1" />
+            <button
+              type="button"
+              role="switch"
+              aria-checked={missingOnly}
+              onClick={() => setMissingOnly(!missingOnly)}
+              className="flex min-h-[38px] items-center gap-2 rounded-xl px-1 text-[13px] font-semibold"
+            >
+              <span
+                className={`relative inline-block h-5 w-9 rounded-full transition ${missingOnly ? "bg-pink-600" : "bg-slate-200"}`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${missingOnly ? "left-[18px]" : "left-0.5"}`}
+                />
+              </span>
+              Missing only
+            </button>
+            {!ro.on && (
+              <button
+                type="button"
+                onClick={openTypes}
+                className="min-h-[38px] rounded-xl border border-[#efe7f1] bg-white px-3 text-[13px] hover:bg-slate-50"
+              >
+                ⚙ Doc types
+              </button>
+            )}
+          </section>
+          <DocLegend keys={keys} />
+        </>
+      )}
+
+      {shown.map((m) => {
         const on = open.includes(m.id);
-        const mod = m as Module & { frontend?: string; backend?: string };
+        const c = moduleCount(m, keys);
+        const rows = missingOnly ? m.subs.filter(hasMissing) : m.subs;
         return (
-          <section key={m.id} className={`${card} p-4 sm:px-5`}>
+          <section
+            key={m.id}
+            id={`mod-${m.id}`}
+            className={`${card} scroll-mt-4 p-4 sm:px-5`}
+          >
             <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
               <button
                 type="button"
@@ -369,18 +424,22 @@ export function ModulesTab({
                       {m.description}
                     </span>
                   )}
+                  <span className="mt-1 block">
+                    <ReadyLine c={c} />
+                  </span>
                 </span>
               </button>
-              <div className="flex flex-wrap items-center gap-2.5">
-                {DOC_BTN.map(([k, l, d, tone, bg]) => (
-                  <DocLink
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-[#8a87a6]">
+                  Module docs
+                </span>
+                {keys.map((k) => (
+                  <DocChip
                     key={k}
-                    big
-                    url={mod[k]}
-                    label={l}
-                    d={d}
-                    tone={tone}
-                    bg={bg}
+                    h={m}
+                    k={k}
+                    where={m.name}
+                    onEdit={ro.on ? undefined : () => editDoc(p, m.id, null, k)}
                   />
                 ))}
                 {!ro.on && (
@@ -443,54 +502,87 @@ export function ModulesTab({
             </div>
             {on && (
               <div className="mt-4 overflow-x-auto">
-                {m.subs.length ? (
-                  <table className="w-full min-w-[860px] text-sm">
+                {rows.length ? (
+                  <table className="w-full min-w-[820px] text-sm">
                     <thead>
                       <tr className="bg-[#fdf2f8] text-left text-[13px] font-bold text-[#1e1b3a]">
                         <th className="w-16 rounded-l-xl px-4 py-3">#</th>
                         <th className="px-3 py-3">Sub-module</th>
-                        <th className="px-3 py-3">Description</th>
-                        <th className="rounded-r-xl px-3 py-3">
-                          Documentation Links
+                        {keys.map((k) => (
+                          <th
+                            key={k}
+                            className="w-[104px] px-1 py-3 text-center"
+                          >
+                            {DOC_INFO[k].label}
+                          </th>
+                        ))}
+                        <th className="w-20 rounded-r-xl px-4 py-3 text-right">
+                          Ready
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#f3eff6]">
-                      {m.subs.map((s, i) => (
-                        <tr key={s.id}>
-                          <td className="px-4 py-2.5">
-                            <span className="inline-flex h-8 min-w-[38px] items-center justify-center rounded-lg bg-pink-50 px-2 text-[13px] font-bold text-pink-600">
-                              {String(i + 1).padStart(2, "0")}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 text-[15px] font-bold text-[#1e1b3a]">
-                            {s.name}
-                          </td>
-                          <td className="px-3 py-2.5 text-[#4b4769]">
-                            {s.description || "—"}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <span className="flex flex-wrap gap-2.5">
-                              {DOC_BTN.map(([k, l, d, tone, bg]) => (
-                                <DocLink
-                                  key={k}
-                                  url={s[k]}
-                                  label={l}
-                                  d={d}
-                                  tone={tone}
-                                  bg={bg}
+                      {rows.map((s) => {
+                        const sc = addCount(emptyCount(), s, keys);
+                        const sp = pctOf(sc);
+                        return (
+                          <tr key={s.id}>
+                            <td className="px-4 py-2.5">
+                              <span className="inline-flex h-8 min-w-[38px] items-center justify-center rounded-lg bg-pink-50 px-2 text-[13px] font-bold text-pink-600">
+                                {String(m.subs.indexOf(s) + 1).padStart(2, "0")}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <b className="block text-[15px] text-[#1e1b3a]">
+                                {s.name}
+                              </b>
+                              {s.description && (
+                                <span className="block text-xs text-[#8a87a6]">
+                                  {s.description}
+                                </span>
+                              )}
+                            </td>
+                            {keys.map((k) => (
+                              <td key={k} className="px-1 py-2.5 text-center">
+                                <DocChip
+                                  wide
+                                  h={s}
+                                  k={k}
+                                  where={`${m.name} › ${s.name}`}
+                                  onEdit={
+                                    ro.on
+                                      ? undefined
+                                      : () => editDoc(p, m.id, s.id, k)
+                                  }
                                 />
-                              ))}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                              </td>
+                            ))}
+                            <td
+                              className="px-4 py-2.5 text-right text-[13px] font-bold"
+                              style={{
+                                color:
+                                  sp === 100
+                                    ? "#16a34a"
+                                    : sp >= 50
+                                      ? "#b45309"
+                                      : "#dc2626",
+                              }}
+                            >
+                              {sc.done}/{sc.need}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 ) : (
                   <p className="rounded-xl bg-slate-50 px-4 py-5 text-center text-sm text-slate-500">
-                    No sub-modules yet.
-                    {!ro.on && " Open ••• → Edit module to add them."}
+                    {m.subs.length
+                      ? "No sub-module is missing a document."
+                      : "No sub-modules yet."}
+                    {!m.subs.length &&
+                      !ro.on &&
+                      " Open ••• → Edit module to add them."}
                   </p>
                 )}
               </div>
@@ -498,6 +590,11 @@ export function ModulesTab({
           </section>
         );
       })}
+      {missingOnly && !shown.length && p.modules.length > 0 && (
+        <p className={`${card} p-8 text-center text-sm text-green-700`}>
+          Nothing missing. Every document is in.
+        </p>
+      )}
       {!p.modules.length && (
         <p className={`${card} p-8 text-center text-sm text-slate-500`}>
           No modules yet.{!ro.on && " Add the first one with + Add Module."}
@@ -527,6 +624,8 @@ function ModuleForm({
     epic: m?.epic ?? "",
     frontend: m?.frontend ?? "",
     backend: m?.backend ?? "",
+    erd: m?.erd ?? "",
+    api: m?.api ?? "",
     description: m?.description ?? "",
     start: m?.start ?? "",
     due: m?.due ?? "",
@@ -545,13 +644,18 @@ function ModuleForm({
         epic: f.epic.trim(),
         frontend: f.frontend.trim(),
         backend: f.backend.trim(),
+        erd: f.erd.trim(),
+        api: f.api.trim(),
         description: f.description.trim(),
         start: f.start || null,
         due: f.due || null,
         assignees: f.assignees,
         subs: subs
           .map((s) => ({ ...s, name: s.name.trim() }))
-          .filter((s) => s.name || s.epic || s.frontend || s.backend),
+          .filter(
+            (s) =>
+              s.name || s.epic || s.frontend || s.backend || s.erd || s.api,
+          ),
       });
     } finally {
       setBusy(false);
@@ -576,13 +680,20 @@ function ModuleForm({
         />
       </label>
       <fieldset>
-        <legend className="text-sm font-semibold">Documentation links</legend>
-        <div className="mt-1 grid gap-2 sm:grid-cols-3">
+        <legend className="text-sm font-semibold">
+          Documentation links{" "}
+          <span className="font-normal text-slate-400">
+            (status, owner and notes: tap a box on the Modules tab)
+          </span>
+        </legend>
+        <div className="mt-1 grid gap-2 sm:grid-cols-2">
           {(
             [
               ["epic", "EPIC documentation"],
+              ["erd", "ERD"],
               ["frontend", "FE documentation"],
               ["backend", "BE documentation"],
+              ["api", "API spec"],
             ] as const
           ).map(([k, l]) => (
             <input
@@ -684,7 +795,7 @@ function ModuleForm({
                   onClick={() => setOpenSub(openSub === s.id ? null : s.id)}
                   className="min-h-[34px] rounded-lg px-2 text-[11px] font-semibold text-slate-500 hover:bg-slate-100"
                 >
-                  EPIC · FE · BE links {openSub === s.id ? "▴" : "▾"}
+                  Doc links {openSub === s.id ? "▴" : "▾"}
                 </button>
                 <button
                   type="button"
@@ -700,8 +811,10 @@ function ModuleForm({
                   {(
                     [
                       ["epic", "EPIC link"],
+                      ["erd", "ERD link"],
                       ["frontend", "FE link"],
                       ["backend", "BE link"],
+                      ["api", "API link"],
                     ] as const
                   ).map(([k, l]) => (
                     <input
@@ -710,7 +823,7 @@ function ModuleForm({
                       type="url"
                       className="min-h-[36px] rounded-lg border border-slate-200 px-2 text-xs"
                       placeholder={l}
-                      value={s[k]}
+                      value={s[k] ?? ""}
                       onChange={(e) => setSub(s.id, k, e.target.value)}
                     />
                   ))}

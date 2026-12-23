@@ -195,12 +195,28 @@ export interface Task extends Base {
   pinned?: boolean;
 }
 
+/** Documents tracked for every module and sub-module. */
+export type DocKey = "epic" | "erd" | "frontend" | "backend" | "api";
+/** Set by hand. With no state, a doc with a link is done and one without is missing. */
+export type DocState = "done" | "draft" | "review" | "na";
+export interface DocMeta {
+  status?: DocState;
+  /** Intern id, or "me". */
+  owner?: string;
+  due?: DateStr | null;
+  note?: string;
+  updatedAt?: string;
+}
+export type DocMetaMap = Partial<Record<DocKey, DocMeta>>;
 export interface SubModule {
   id: string;
   name: string;
   epic: string;
   frontend: string;
   backend: string;
+  erd?: string;
+  api?: string;
+  docs?: DocMetaMap;
   description?: string;
 }
 export interface Module {
@@ -212,6 +228,10 @@ export interface Module {
   /** FE and BE documentation links for the whole module. */
   frontend?: string;
   backend?: string;
+  erd?: string;
+  api?: string;
+  /** Status, owner and note for each document. */
+  docs?: DocMetaMap;
   description?: string;
   start?: DateStr | null;
   due?: DateStr | null;
@@ -278,6 +298,8 @@ export interface Project extends Base {
   blocker: string;
   links: ProjectLink[];
   modules: Module[];
+  /** Documents tracked on this project. Unset = all of them. */
+  docTypes?: DocKey[];
   creds: Credential[];
   /** Project timeline. Older projects have none. */
   milestones?: Milestone[];
