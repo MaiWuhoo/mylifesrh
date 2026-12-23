@@ -127,9 +127,7 @@ function ClientData() {
     `-mb-px flex min-h-[42px] items-center gap-1.5 whitespace-nowrap px-3 text-sm font-semibold ${on ? "text-pink-700 shadow-[inset_0_-2px_0_#db2777]" : "text-slate-600 hover:text-slate-900"}`;
 
   return (
-    <div
-      className={`grid items-start gap-4 ${pickedClient ? "2xl:grid-cols-[minmax(0,1fr)_400px]" : ""}`}
-    >
+    <div className="grid items-start gap-4">
       <div className="min-w-0 space-y-3.5">
         <section className="flex flex-wrap items-center gap-4 rounded-[20px] border border-[#fbd5e8] bg-[linear-gradient(100deg,#fdf2f8,#fce7f3_60%,#fbcfe8)] px-5 py-4">
           <span className="flex h-[54px] w-[54px] flex-none items-center justify-center rounded-2xl border border-pink-200 bg-white text-pink-600">

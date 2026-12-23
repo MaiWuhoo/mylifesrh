@@ -1277,6 +1277,15 @@ export function CredentialsPanel({
   const { addZones } = useClientData();
   const z = c.zones.find((x) => x.id === zid) ?? c.zones[0];
   const proj = db.projects.find((p) => p.id === c.projectId)?.name;
+  useEffect(() => {
+    // Esc closes the panel, unless a popup (token form, vault) is open on top
+    const k = (e: KeyboardEvent) =>
+      e.key === "Escape" &&
+      !document.querySelector('[role="dialog"]') &&
+      onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
   const copyAll = async () => {
     if (!z) return;
     if (hasToken(z) && !(await v.ensureUnlocked())) return;
@@ -1304,178 +1313,185 @@ export function CredentialsPanel({
     }
   };
   return (
-    <aside
-      className="fixed inset-y-3 right-3 z-40 flex w-[min(420px,calc(100vw-24px))] flex-col gap-3 overflow-y-auto rounded-[20px] border border-[#efe7f1] bg-white p-4 shadow-[0_20px_50px_rgba(30,27,58,0.25)] 2xl:sticky 2xl:inset-auto 2xl:top-4 2xl:z-auto 2xl:w-auto 2xl:shadow-[0_10px_30px_rgba(30,27,58,0.08)]"
-      aria-label={`Credentials of ${c.name}`}
-    >
-      <div className="flex items-start gap-3">
-        <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-pink-100 text-xl text-pink-700">
-          ⚿
-        </span>
-        <div className="min-w-0 flex-1">
-          <b className="block text-[17px]">Client Credentials</b>
-          <span className="text-[12.5px] text-slate-500">
-            {c.name}
-            {c.tenant ? ` (${c.tenant})` : ""}
-            {proj ? ` · ${proj}` : ""}
+    <>
+      <div
+        aria-hidden="true"
+        onClick={onClose}
+        className="fixed inset-0 z-30 bg-[#1e1b3a]/15"
+      />
+      <aside
+        className="fade fixed inset-y-3 right-3 z-40 flex w-[min(440px,calc(100vw-24px))] flex-col gap-3 overflow-y-auto rounded-[20px] border border-[#efe7f1] bg-white p-4 shadow-[0_20px_50px_rgba(30,27,58,0.25)]"
+        aria-label={`Credentials of ${c.name}`}
+      >
+        <div className="flex items-start gap-3">
+          <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-pink-100 text-xl text-pink-700">
+            ⚿
           </span>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close credentials"
-          className="h-9 w-9 text-lg text-slate-400 hover:text-slate-700"
-        >
-          ✕
-        </button>
-      </div>
-      {!c.zones.length ? (
-        <div className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
-          No zones yet.{" "}
+          <div className="min-w-0 flex-1">
+            <b className="block text-[17px]">Client Credentials</b>
+            <span className="text-[12.5px] text-slate-500">
+              {c.name}
+              {c.tenant ? ` (${c.tenant})` : ""}
+              {proj ? ` · ${proj}` : ""}
+            </span>
+          </div>
           <button
             type="button"
-            onClick={() => addZones(c)}
-            className="font-semibold text-pink-700 hover:underline"
+            onClick={onClose}
+            aria-label="Close credentials"
+            className="h-9 w-9 text-lg text-slate-400 hover:text-slate-700"
           >
-            + Add zone
+            ✕
           </button>
         </div>
-      ) : (
-        <>
-          {c.zones.length > 1 && (
-            <div
-              className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto"
-              role="group"
-              aria-label="Zones"
+        {!c.zones.length ? (
+          <div className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
+            No zones yet.{" "}
+            <button
+              type="button"
+              onClick={() => addZones(c)}
+              className="font-semibold text-pink-700 hover:underline"
             >
-              {c.zones.map((x) => (
-                <button
-                  key={x.id}
-                  type="button"
-                  aria-pressed={x.id === z?.id}
-                  onClick={() => setZid(x.id)}
-                  className={`rounded-[10px] border px-2.5 py-1.5 text-xs font-semibold ${x.id === z?.id ? "border-pink-300 bg-pink-100 text-pink-700" : "border-[#efe7f1] bg-white text-[#4b4769] hover:bg-slate-50"}`}
-                >
-                  ⌖ {x.zone}
-                </button>
-              ))}
-            </div>
-          )}
-          {z && (
-            <>
-              <div className="rounded-[14px] border border-[#f3e3ef] bg-[#fffafd] p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <b className="text-[15px]">{z.zone}</b>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${chip(c.deployStatus === "DEPLOYED" ? true : "warn")}`}
-                  >
-                    {depLabel(c.deployStatus)}
-                  </span>
-                </div>
-                <dl className="mt-2 grid grid-cols-[84px_1fr] gap-x-2 gap-y-1 text-[12.5px]">
-                  <dt className="text-slate-500">Server</dt>
-                  <dd className="font-mono">{z.server || "—"}</dd>
-                  <dt className="text-slate-500">Access URL</dt>
-                  <dd className="min-w-0 truncate">
-                    {z.url ? (
-                      <a
-                        href={z.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-pink-700 hover:underline"
-                      >
-                        {z.url.replace(/^https?:\/\//, "")} ↗
-                      </a>
-                    ) : (
-                      "—"
-                    )}
-                  </dd>
-                </dl>
-              </div>
-              <SecretBox
-                c={c}
-                z={z}
-                f="access"
-                label="Access Token (CMS GEP)"
-                sub="Zone access and CMS integration"
-              />
-              <SecretBox
-                c={c}
-                z={z}
-                f="eaduan"
-                label="E-Aduan Access Token"
-                sub="Only if the client uses E-Aduan"
-              />
-              <SecretBox
-                c={c}
-                z={z}
-                f="bot"
-                label="Telegram"
-                sub="Bot token, plus the account and bot that send alerts"
+              + Add zone
+            </button>
+          </div>
+        ) : (
+          <>
+            {c.zones.length > 1 && (
+              <div
+                className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto"
+                role="group"
+                aria-label="Zones"
               >
-                <dl className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <dt className="text-slate-500">Telegram account</dt>
-                    <dd className="font-semibold">{z.telegram || "—"}</dd>
+                {c.zones.map((x) => (
+                  <button
+                    key={x.id}
+                    type="button"
+                    aria-pressed={x.id === z?.id}
+                    onClick={() => setZid(x.id)}
+                    className={`rounded-[10px] border px-2.5 py-1.5 text-xs font-semibold ${x.id === z?.id ? "border-pink-300 bg-pink-100 text-pink-700" : "border-[#efe7f1] bg-white text-[#4b4769] hover:bg-slate-50"}`}
+                  >
+                    ⌖ {x.zone}
+                  </button>
+                ))}
+              </div>
+            )}
+            {z && (
+              <>
+                <div className="rounded-[14px] border border-[#f3e3ef] bg-[#fffafd] p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <b className="text-[15px]">{z.zone}</b>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${chip(c.deployStatus === "DEPLOYED" ? true : "warn")}`}
+                    >
+                      {depLabel(c.deployStatus)}
+                    </span>
                   </div>
-                  <div>
-                    <dt className="text-slate-500">Bot name</dt>
-                    <dd className="font-semibold">{z.botName || "—"}</dd>
-                  </div>
-                  <div className="col-span-2">
-                    <dt className="text-slate-500">Bot username</dt>
-                    <dd className="flex flex-wrap items-center gap-2">
-                      <b>{z.botUsername || "—"}</b>
-                      {z.botUsername && (
-                        <>
-                          <button
-                            type="button"
-                            className="text-[11px] font-semibold text-pink-700 hover:underline"
-                            onClick={async () => {
-                              try {
-                                await navigator.clipboard.writeText(
-                                  z.botUsername,
-                                );
-                                toast("Bot username copied");
-                              } catch {}
-                            }}
-                          >
-                            ⧉ Copy
-                          </button>
-                          <a
-                            href={`https://t.me/${z.botUsername.replace(/^@/, "")}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[11px] font-semibold text-pink-700 hover:underline"
-                          >
-                            ↗ Open in Telegram
-                          </a>
-                        </>
+                  <dl className="mt-2 grid grid-cols-[84px_1fr] gap-x-2 gap-y-1 text-[12.5px]">
+                    <dt className="text-slate-500">Server</dt>
+                    <dd className="font-mono">{z.server || "—"}</dd>
+                    <dt className="text-slate-500">Access URL</dt>
+                    <dd className="min-w-0 truncate">
+                      {z.url ? (
+                        <a
+                          href={z.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-pink-700 hover:underline"
+                        >
+                          {z.url.replace(/^https?:\/\//, "")} ↗
+                        </a>
+                      ) : (
+                        "—"
                       )}
                     </dd>
-                  </div>
-                </dl>
-              </SecretBox>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => openZone(c, z)}
-                  className="min-h-[40px] flex-1 rounded-[11px] border border-[#efe7f1] bg-white text-[13px] font-semibold hover:bg-slate-50"
+                  </dl>
+                </div>
+                <SecretBox
+                  c={c}
+                  z={z}
+                  f="access"
+                  label="Access Token (CMS GEP)"
+                  sub="Zone access and CMS integration"
+                />
+                <SecretBox
+                  c={c}
+                  z={z}
+                  f="eaduan"
+                  label="E-Aduan Access Token"
+                  sub="Only if the client uses E-Aduan"
+                />
+                <SecretBox
+                  c={c}
+                  z={z}
+                  f="bot"
+                  label="Telegram"
+                  sub="Bot token, plus the account and bot that send alerts"
                 >
-                  ✎ Edit zone
-                </button>
-                <button
-                  type="button"
-                  onClick={copyAll}
-                  className="min-h-[40px] flex-1 rounded-[11px] bg-pink-600 text-[13px] font-semibold text-white hover:bg-pink-700"
-                >
-                  ⧉ Copy all for this zone
-                </button>
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </aside>
+                  <dl className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <dt className="text-slate-500">Telegram account</dt>
+                      <dd className="font-semibold">{z.telegram || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Bot name</dt>
+                      <dd className="font-semibold">{z.botName || "—"}</dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-slate-500">Bot username</dt>
+                      <dd className="flex flex-wrap items-center gap-2">
+                        <b>{z.botUsername || "—"}</b>
+                        {z.botUsername && (
+                          <>
+                            <button
+                              type="button"
+                              className="text-[11px] font-semibold text-pink-700 hover:underline"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(
+                                    z.botUsername,
+                                  );
+                                  toast("Bot username copied");
+                                } catch {}
+                              }}
+                            >
+                              ⧉ Copy
+                            </button>
+                            <a
+                              href={`https://t.me/${z.botUsername.replace(/^@/, "")}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] font-semibold text-pink-700 hover:underline"
+                            >
+                              ↗ Open in Telegram
+                            </a>
+                          </>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                </SecretBox>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openZone(c, z)}
+                    className="min-h-[40px] flex-1 rounded-[11px] border border-[#efe7f1] bg-white text-[13px] font-semibold hover:bg-slate-50"
+                  >
+                    ✎ Edit zone
+                  </button>
+                  <button
+                    type="button"
+                    onClick={copyAll}
+                    className="min-h-[40px] flex-1 rounded-[11px] bg-pink-600 text-[13px] font-semibold text-white hover:bg-pink-700"
+                  >
+                    ⧉ Copy all for this zone
+                  </button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </aside>
+    </>
   );
 }
