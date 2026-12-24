@@ -88,7 +88,7 @@ export function TaskBoard({
   preset?: Partial<Task>;
 }) {
   const ro = useRo();
-  const { db, openTask, setStatus } = useTaskActions();
+  const { db, openTask, setStatus, markDone } = useTaskActions();
   const { toast } = useUi();
   const [over, setOver] = useState<string | null>(null);
   const [allDone, setAllDone] = useState(false);
@@ -98,6 +98,7 @@ export function TaskBoard({
     if (ro.on) return;
     const t = db.tasks.find((x) => x.id === id);
     if (t && t.status !== st && !(st === "Active" && t.status === "Backlog")) {
+      if (st === "Complete") return markDone(t);
       await setStatus(t, st);
       toast(`Moved to ${st === "Active" ? "To do" : st}`);
     }

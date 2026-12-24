@@ -544,6 +544,14 @@ function ZoneForm({
           </select>
         </Field>
       )}
+      <Field label="Reference ID">
+        <input
+          className={`${inputCls} font-mono`}
+          placeholder="ID in the client's system"
+          value={f.refId}
+          onChange={(e) => set("refId", e.target.value)}
+        />
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Zone name">
           <input
@@ -563,14 +571,6 @@ function ZoneForm({
           />
         </Field>
       </div>
-      <Field label="Reference ID">
-        <input
-          className={`${inputCls} font-mono`}
-          placeholder="ID in the client's system"
-          value={f.refId}
-          onChange={(e) => set("refId", e.target.value)}
-        />
-      </Field>
       <Field label="URL">
         <input
           type="url"

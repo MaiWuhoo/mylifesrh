@@ -177,6 +177,10 @@ export function buildParts(
       .toLowerCase();
   /** Live / Staging when the task's milestone version is what's deployed. */
   const where = (t: Task) => {
+    // set by hand in "Mark as done"
+    if (t.env === "Live" || t.env === "Staging")
+      return t.envVersion ? `${t.env} (${t.envVersion})` : t.env;
+    if (t.env === "None") return "Complete";
     const p = db.projects.find((x) => x.id === t.projectId);
     const m = p?.milestones?.find((x) => x.id === t.milestoneId);
     const v = bare(m?.version);
@@ -200,6 +204,7 @@ export function buildParts(
     if (ok.length)
       out.push(`Extended ${ok.length === 1 ? "once" : `${ok.length}×`}`);
     if (t.sentBack) out.push(`Sent back ${t.sentBack}×`);
+    if (t.doneNote) out.unshift(t.doneNote);
     return out.join(" · ");
   };
   const remarkPlan = (t: Task) => {

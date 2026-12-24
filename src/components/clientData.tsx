@@ -49,13 +49,13 @@ const ZONE_COLS: {
   ph: string;
   mono?: boolean;
 }[] = [
+  { k: "refId", label: "Reference ID", ph: "Ref ID", mono: true },
   { k: "zone", label: "Zone", req: true, ph: "Zone name" },
   { k: "server", label: "Server", req: true, ph: "Server", mono: true },
   { k: "url", label: "URL", req: true, ph: "https://…" },
   { k: "telegram", label: "Telegram account", ph: "Telegram account" },
   { k: "botName", label: "Bot name", ph: "Bot name" },
   { k: "botUsername", label: "Bot username", ph: "@bot_username" },
-  { k: "refId", label: "Reference ID", ph: "Ref ID", mono: true },
 ];
 const CO_COL = {
   k: "company" as const,
@@ -839,8 +839,8 @@ function AddClientWizard({
             <p className="rounded-xl bg-pink-50 px-3.5 py-3 text-[12.5px] leading-relaxed text-pink-900">
               <b>Paste from Excel</b>
               <br />
-              Copy the columns {grouped ? "Company, " : ""}Zone, Server, URL
-              (and Telegram account, Bot name, Bot username, Reference ID if you
+              Copy the columns {grouped ? "Company, " : ""}Reference ID, Zone,
+              Server, URL (and Telegram account, Bot name, Bot username if you
               have them), click the first box and paste. Each line becomes a
               zone.
               {grouped &&
@@ -1540,7 +1540,8 @@ export function ClientList({
                         {gOpen && (
                           <>
                             {g.zs.length > 0 && (
-                              <div className="grid h-[34px] grid-cols-[minmax(0,1.1fr)_minmax(0,0.55fr)_minmax(0,1.4fr)_200px_110px] items-center gap-2 bg-[#fdf6fa] px-3 text-[11.5px] font-bold text-[#4b4769]">
+                              <div className="grid h-[34px] grid-cols-[minmax(0,0.6fr)_minmax(0,1.1fr)_minmax(0,0.5fr)_minmax(0,1.3fr)_200px_110px] items-center gap-2 bg-[#fdf6fa] px-3 text-[11.5px] font-bold text-[#4b4769]">
+                                <span>Ref ID</span>
                                 <span>Zone</span>
                                 <span>Server</span>
                                 <span>URL</span>
@@ -1551,12 +1552,16 @@ export function ClientList({
                             {g.zs.map((z) => (
                               <div
                                 key={z.id}
-                                className={`grid min-h-[44px] grid-cols-[minmax(0,1.1fr)_minmax(0,0.55fr)_minmax(0,1.4fr)_200px_110px] items-center gap-2 border-t border-[#f6eef4] px-3 text-[12.5px] ${picked?.zid === z.id ? "bg-pink-50" : ""}`}
+                                className={`grid min-h-[44px] grid-cols-[minmax(0,0.6fr)_minmax(0,1.1fr)_minmax(0,0.5fr)_minmax(0,1.3fr)_200px_110px] items-center gap-2 border-t border-[#f6eef4] px-3 text-[12.5px] ${picked?.zid === z.id ? "bg-pink-50" : ""}`}
                               >
                                 <span className="min-w-0">
-                                  <b className="block truncate">⌖ {z.zone}</b>
-                                  {z.refId && <RefId v={z.refId} />}
+                                  {z.refId ? (
+                                    <RefId v={z.refId} big />
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
                                 </span>
+                                <b className="truncate">⌖ {z.zone}</b>
                                 <span className="truncate font-mono text-[11.5px]">
                                   {z.server || "—"}
                                 </span>
@@ -1856,8 +1861,8 @@ export function CredentialsPanel({
     const lines = [
       `Client: ${c.name}${c.tenant ? ` (${c.tenant})` : ""}`,
       ...(z.company ? [`Company: ${z.company}`] : []),
-      `Zone: ${z.zone}`,
       ...(z.refId ? [`Reference ID: ${z.refId}`] : []),
+      `Zone: ${z.zone}`,
       `Server: ${z.server}`,
       `URL: ${z.url}`,
     ];

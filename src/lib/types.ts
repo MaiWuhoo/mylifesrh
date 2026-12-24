@@ -156,6 +156,7 @@ export interface TaskComment {
   at: string;
 }
 
+export type TaskEnv = "Staging" | "Live" | "None";
 export interface Task extends Base {
   title: string;
   projectId: string | null;
@@ -165,6 +166,12 @@ export interface Task extends Base {
   dueDate: DateStr | null;
   startedAt: DateStr | null;
   completedAt: DateStr | null;
+  /** Where a finished task is: set from "Mark as done" (mentor only). */
+  env?: TaskEnv | null;
+  /** Version typed when it was marked done or moved to Live. */
+  envVersion?: string;
+  /** Short note from "Mark as done", shown in the report. */
+  doneNote?: string;
   links: TaskLink[];
   notes: string;
   /** Milestone of the task's project that this task counts towards. */

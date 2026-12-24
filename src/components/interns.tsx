@@ -1,5 +1,7 @@
 "use client";
 
+import { personTone } from "@/lib/styles";
+
 import { docFor, onbDoneSet } from "@/lib/portal";
 import { OnbDocForm } from "./onbDocForm";
 
@@ -192,15 +194,7 @@ export function Avatar({
   size?: number;
 }) {
   const n = shortName(i);
-  const tones = [
-    "bg-teal-100 text-teal-800",
-    "bg-indigo-100 text-indigo-800",
-    "bg-amber-100 text-amber-800",
-    "bg-pink-100 text-pink-800",
-    "bg-violet-100 text-violet-800",
-  ];
-  const tone =
-    tones[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % tones.length];
+  const tone = personTone(i.name).light;
   return (
     <span
       className={`flex flex-none items-center justify-center rounded-full font-semibold ${tone}`}

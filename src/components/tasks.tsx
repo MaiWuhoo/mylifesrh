@@ -12,6 +12,7 @@ import {
   safeUrl,
   shortName,
   subLabel,
+  today,
   uid,
   withStatusDates,
 } from "@/lib/format";
@@ -21,7 +22,7 @@ import {
   notifyMessage,
   sendNotify,
 } from "@/lib/notify";
-import { C, TL_SHORT } from "@/lib/styles";
+import { C, personTone, TL_SHORT } from "@/lib/styles";
 import {
   PRIORITIES,
   TASK_LINK_TYPES,
@@ -29,6 +30,7 @@ import {
   type CheckItem,
   type Task,
   type TaskLink,
+  type TaskEnv,
   type TaskLinkType,
   type TaskStatus,
 } from "@/lib/types";
@@ -118,9 +120,49 @@ export function useTaskActions() {
             : "New task",
       },
     );
+  /** "Mark as done" popup: where the work is now (mentor only). */
+  const markDone = (task: Task, opts: { toLive?: boolean } = {}) =>
+    openModal(
+      <DoneForm
+        task={task}
+        toLive={opts.toLive}
+        onCancel={closeModal}
+        onEdit={() => {
+          closeModal();
+          openTask(task);
+        }}
+        onSave={async (d) => {
+          const n = withStatusDates({
+            ...task,
+            status: "Complete" as TaskStatus,
+            completedAt: d.doneOn || null,
+          });
+          await patch("tasks", task.id, {
+            status: n.status,
+            startedAt: n.startedAt,
+            completedAt: n.completedAt,
+            submittedAt: n.submittedAt ?? null,
+            env: d.env,
+            envVersion: d.version,
+            doneNote: d.note,
+            ...(d.tickAll && task.checklist?.length
+              ? { checklist: task.checklist.map((c) => ({ ...c, done: true })) }
+              : {}),
+          });
+          closeModal();
+          toast(
+            opts.toLive
+              ? `Live${d.version ? ` · ${d.version}` : ""}`
+              : `Done · ${d.env === "None" ? "no deploy" : d.env}`,
+          );
+        }}
+      />,
+      { title: opts.toLive ? "Move to Live" : "Mark as done" },
+    );
   if (ro.on)
     return {
       db,
+      markDone: () => {},
       setStatus: async () => {},
       openTask: (task?: Task) => {
         if (task)
@@ -139,7 +181,212 @@ export function useTaskActions() {
           );
       },
     };
-  return { setStatus, openTask, db };
+  return { setStatus, openTask, markDone, db };
+}
+
+export const ENV_INFO: Record<
+  TaskEnv,
+  { icon: string; label: string; sub: string; cls: string }
+> = {
+  Staging: {
+    icon: "🧪",
+    label: "Staging",
+    sub: "On staging, not live yet",
+    cls: "bg-amber-50 text-amber-800 ring-amber-300",
+  },
+  Live: {
+    icon: "🚀",
+    label: "Live",
+    sub: "Released to users",
+    cls: "bg-green-50 text-green-700 ring-green-300",
+  },
+  None: {
+    icon: "📄",
+    label: "No deploy",
+    sub: "Docs, research, meetings",
+    cls: "bg-slate-50 text-slate-600 ring-slate-200",
+  },
+};
+
+function DoneForm({
+  task,
+  toLive,
+  onSave,
+  onCancel,
+  onEdit,
+}: {
+  task: Task;
+  toLive?: boolean;
+  onSave: (d: {
+    env: TaskEnv;
+    version: string;
+    doneOn: string;
+    note: string;
+    tickAll: boolean;
+  }) => Promise<void>;
+  onCancel: () => void;
+  onEdit: () => void;
+}) {
+  const { db } = useData();
+  const p = db.projects.find((x) => x.id === task.projectId);
+  const it = db.interns.find((x) => x.id === task.internId);
+  const ck = task.checklist ?? [];
+  const open = ck.filter((c) => !c.done).length;
+  const [env, setEnv] = useState<TaskEnv>(
+    toLive ? "Live" : (task.env ?? "Staging"),
+  );
+  const [version, setVersion] = useState(toLive ? "" : (task.envVersion ?? ""));
+  const [doneOn, setDoneOn] = useState(
+    toLive ? (task.completedAt ?? today()) : today(),
+  );
+  const [note, setNote] = useState(task.doneNote ?? "");
+  const [tickAll, setTickAll] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const versions = [
+    ...new Set(
+      [p?.versionStaging, p?.versionLive, task.envVersion].filter(
+        (v): v is string => !!v?.trim(),
+      ),
+    ),
+  ];
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        try {
+          await onSave({
+            env,
+            version: env === "None" ? "" : version.trim(),
+            doneOn,
+            note: note.trim(),
+            tickAll: !toLive && open > 0 && tickAll,
+          });
+        } finally {
+          setBusy(false);
+        }
+      }}
+      className="space-y-4"
+    >
+      <div className="-mt-1 flex items-start gap-3">
+        <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-green-100 text-xl font-bold text-green-600">
+          {toLive ? "🚀" : "✓"}
+        </span>
+        <p className="min-w-0 text-sm text-slate-600">
+          <b className="block text-[15px] text-[#1e1b3a]">{task.title}</b>
+          {[p?.name, it ? shortName(it) : "You"].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+      {!toLive && (
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-semibold">
+            Where is it now?
+          </legend>
+          <div className="grid grid-cols-3 gap-2">
+            {(["Staging", "Live", "None"] as TaskEnv[]).map((k) => {
+              const i = ENV_INFO[k];
+              const on = env === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setEnv(k)}
+                  className={`rounded-2xl p-3 text-left transition ${on ? (k === "Staging" ? "border-2 border-amber-500 bg-amber-50" : k === "Live" ? "border-2 border-green-500 bg-green-50" : "border-2 border-slate-400 bg-slate-50") : "border border-[#e3dceb] bg-white hover:bg-slate-50"}`}
+                >
+                  <span className="block text-xl" aria-hidden="true">
+                    {i.icon}
+                  </span>
+                  <b className="block text-sm">{i.label}</b>
+                  <span className="text-[11.5px] text-slate-500">{i.sub}</span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={toLive ? "Done on" : "Done on"}>
+          <input
+            type="date"
+            required
+            className={inputCls}
+            value={doneOn}
+            max={today()}
+            onChange={(e) => setDoneOn(e.target.value)}
+          />
+        </Field>
+        {env !== "None" && (
+          <Field label={`${env} version (optional)`}>
+            <input
+              className={`${inputCls} font-mono`}
+              list="done-versions"
+              placeholder="e.g. v5.4.40"
+              value={version}
+              onChange={(e) => setVersion(e.target.value)}
+            />
+            <datalist id="done-versions">
+              {versions.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+          </Field>
+        )}
+      </div>
+      {!toLive && open > 0 && (
+        <label className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900">
+          <span className="flex-1">
+            ☑ {open} of {ck.length} checklist{" "}
+            {open === 1 ? "item is" : "items are"} still open
+          </span>
+          <input
+            type="checkbox"
+            checked={tickAll}
+            onChange={(e) => setTickAll(e.target.checked)}
+            className="h-4 w-4 accent-amber-600"
+          />
+          <b>Tick them all</b>
+        </label>
+      )}
+      {!toLive && (
+        <Field label="Note (optional, shows in the report)">
+          <input
+            className={inputCls}
+            placeholder="e.g. MR !214 merged, tested with 3 zones"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </Field>
+      )}
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+        <button
+          type="button"
+          onClick={onEdit}
+          className="min-h-[42px] rounded-xl px-2 text-sm font-semibold text-pink-700 hover:bg-pink-50"
+        >
+          ✎ Edit task instead
+        </button>
+        <span className="flex-1" />
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-[42px] rounded-xl border border-slate-200 px-4 text-sm font-semibold"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={busy}
+          className="min-h-[42px] rounded-xl bg-green-600 px-5 text-sm font-bold text-white hover:bg-green-700 disabled:opacity-60"
+        >
+          {toLive
+            ? "🚀 Move to Live"
+            : `✓ Mark as done · ${ENV_INFO[env].label}`}
+        </button>
+      </div>
+    </form>
+  );
 }
 
 function TaskForm({
@@ -619,13 +866,14 @@ export function FormActions({
 }
 
 export function StatusSelect({ task, small }: { task: Task; small?: boolean }) {
-  const { setStatus } = useTaskActions();
+  const { setStatus, markDone } = useTaskActions();
   const { toast } = useUi();
   return (
     <select
       aria-label="Status"
       value={task.status}
       onChange={async (e) => {
+        if (e.target.value === "Complete") return markDone(task);
         await setStatus(task, e.target.value as TaskStatus);
         toast(`Status → ${e.target.value}`);
       }}
@@ -791,7 +1039,7 @@ function TaskPeek({
 
 export function TaskCard({ task }: { task: Task }) {
   const ro = useRo();
-  const { db, openTask } = useTaskActions();
+  const { db, openTask, markDone } = useTaskActions();
   const review = useExtensionReview();
   const ext = pendingExt(task);
   const p = db.projects.find((x) => x.id === task.projectId);
@@ -901,8 +1149,40 @@ export function TaskCard({ task }: { task: Task }) {
             ↩ {task.sentBack}
           </span>
         )}
-        <Badge className={C.prio[task.priority]}>{task.priority}</Badge>
+        {done && task.env && !ro.on ? (
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ${ENV_INFO[task.env].cls}`}
+            title={task.doneNote || undefined}
+          >
+            {ENV_INFO[task.env].icon} {ENV_INFO[task.env].label}
+            {task.envVersion ? ` · ${task.envVersion}` : ""}
+          </span>
+        ) : (
+          <Badge className={C.prio[task.priority]}>{task.priority}</Badge>
+        )}
         <LinkChips task={task} short />
+        <span className="ml-auto flex gap-1.5">
+          {!ro.on && !done && (
+            <button
+              type="button"
+              onClick={() => markDone(task)}
+              aria-label={`Mark ${task.title} as done`}
+              className="min-h-[28px] whitespace-nowrap rounded-lg border border-green-300 bg-green-50 px-2 text-[11.5px] font-bold text-green-700 hover:bg-green-100"
+            >
+              ✓ Done
+            </button>
+          )}
+          {!ro.on && done && task.env === "Staging" && (
+            <button
+              type="button"
+              onClick={() => markDone(task, { toLive: true })}
+              aria-label={`${task.title} is now live`}
+              className="min-h-[28px] whitespace-nowrap rounded-lg border border-violet-300 bg-violet-50 px-2 text-[11.5px] font-bold text-violet-700 hover:bg-violet-100"
+            >
+              🚀 Now live
+            </button>
+          )}
+        </span>
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#f4eef3] pt-2">
         <span
@@ -928,9 +1208,11 @@ export function TaskCard({ task }: { task: Task }) {
               href={ro.on ? "#" : `/interns/${it.id}`}
               onClick={ro.on ? (e) => e.preventDefault() : undefined}
               title={it.name}
-              className="flex h-7 max-w-[120px] items-center gap-1.5 rounded-full bg-teal-50 py-0.5 pl-0.5 pr-2 text-xs font-medium text-teal-800 ring-1 ring-teal-200 hover:underline"
+              className={`flex h-7 max-w-[120px] items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2 text-xs font-medium ring-1 hover:underline ${personTone(it.name).soft}`}
             >
-              <span className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-teal-600 text-[11px] font-bold text-white">
+              <span
+                className={`flex h-6 w-6 flex-none items-center justify-center rounded-full text-[11px] font-bold text-white ${personTone(it.name).solid}`}
+              >
                 {shortName(it).charAt(0).toUpperCase()}
               </span>
               <span className="truncate">{shortName(it)}</span>

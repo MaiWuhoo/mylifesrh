@@ -21,7 +21,11 @@ export const C = {
     Medium: "bg-amber-50 text-amber-700 ring-1 ring-amber-200",
     Low: "bg-slate-50 text-slate-600 ring-1 ring-slate-200",
   } as Record<string, string>,
-  prioBar: { High: "bg-red-400", Medium: "bg-amber-400", Low: "bg-slate-300" } as Record<string, string>,
+  prioBar: {
+    High: "bg-red-400",
+    Medium: "bg-amber-400",
+    Low: "bg-slate-300",
+  } as Record<string, string>,
   phase: {
     Planning: "bg-purple-100 text-purple-700",
     Development: "bg-blue-100 text-blue-700",
@@ -30,7 +34,10 @@ export const C = {
     Maintenance: "bg-slate-100 text-slate-700",
     "On Hold": "bg-slate-200 text-slate-500",
   } as Record<string, string>,
-  role: { PIC: "bg-pink-600 text-white", Developer: "bg-slate-100 text-slate-600" } as Record<string, string>,
+  role: {
+    PIC: "bg-pink-600 text-white",
+    Developer: "bg-slate-100 text-slate-600",
+  } as Record<string, string>,
   lstat: {
     "To learn": "bg-slate-100 text-slate-600",
     Learning: "bg-blue-100 text-blue-700",
@@ -42,7 +49,10 @@ export const C = {
     Leave: "bg-green-100 text-green-800",
     Other: "bg-slate-100 text-slate-700",
   } as Record<string, string>,
-  istat: { Active: "bg-teal-100 text-teal-800", Completed: "bg-slate-100 text-slate-600" } as Record<string, string>,
+  istat: {
+    Active: "bg-teal-100 text-teal-800",
+    Completed: "bg-slate-100 text-slate-600",
+  } as Record<string, string>,
   env: {
     Staging: "bg-orange-100 text-orange-800",
     Development: "bg-slate-100 text-slate-700",
@@ -58,6 +68,77 @@ export const C = {
     Other: "bg-white text-slate-700 ring-slate-200",
   } as Record<string, string>,
 };
-export const TL_SHORT: Record<string, string> = { OpenProject: "OP", Docmost: "Docs", Discord: "Discord", "GitHub / PR": "PR", Figma: "Figma", Other: "Link" };
+export const TL_SHORT: Record<string, string> = {
+  OpenProject: "OP",
+  Docmost: "Docs",
+  Discord: "Discord",
+  "GitHub / PR": "PR",
+  Figma: "Figma",
+  Other: "Link",
+};
 export const deployCls = (v: string) =>
-  v === "DONE" || v === "DEPLOYED" ? "bg-green-100 text-green-800" : v === "PENDING" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600";
+  v === "DONE" || v === "DEPLOYED"
+    ? "bg-green-100 text-green-800"
+    : v === "PENDING"
+      ? "bg-amber-100 text-amber-800"
+      : "bg-slate-100 text-slate-600";
+
+/** Colours for one person, picked from their name so each intern keeps the same colour everywhere. */
+const PERSON_TONES = [
+  {
+    solid: "bg-teal-600",
+    soft: "bg-teal-50 text-teal-800 ring-teal-200",
+    light: "bg-teal-100 text-teal-800",
+  },
+  {
+    solid: "bg-indigo-600",
+    soft: "bg-indigo-50 text-indigo-800 ring-indigo-200",
+    light: "bg-indigo-100 text-indigo-800",
+  },
+  {
+    solid: "bg-amber-600",
+    soft: "bg-amber-50 text-amber-900 ring-amber-200",
+    light: "bg-amber-100 text-amber-900",
+  },
+  {
+    solid: "bg-rose-600",
+    soft: "bg-rose-50 text-rose-800 ring-rose-200",
+    light: "bg-rose-100 text-rose-800",
+  },
+  {
+    solid: "bg-violet-600",
+    soft: "bg-violet-50 text-violet-800 ring-violet-200",
+    light: "bg-violet-100 text-violet-800",
+  },
+  {
+    solid: "bg-sky-600",
+    soft: "bg-sky-50 text-sky-800 ring-sky-200",
+    light: "bg-sky-100 text-sky-800",
+  },
+  {
+    solid: "bg-emerald-600",
+    soft: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+    light: "bg-emerald-100 text-emerald-800",
+  },
+  {
+    solid: "bg-orange-600",
+    soft: "bg-orange-50 text-orange-900 ring-orange-200",
+    light: "bg-orange-100 text-orange-900",
+  },
+  {
+    solid: "bg-fuchsia-600",
+    soft: "bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-200",
+    light: "bg-fuchsia-100 text-fuchsia-800",
+  },
+  {
+    solid: "bg-cyan-700",
+    soft: "bg-cyan-50 text-cyan-800 ring-cyan-200",
+    light: "bg-cyan-100 text-cyan-800",
+  },
+];
+export function personTone(name: string) {
+  let h = 5381;
+  for (const ch of name.trim().toLowerCase())
+    h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return PERSON_TONES[h % PERSON_TONES.length]!;
+}

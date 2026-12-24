@@ -14,7 +14,7 @@ import { useExtensionReview } from "@/components/extension";
 import { TaskCard, TaskRow, useTaskActions } from "@/components/tasks";
 import { Card, Empty } from "@/components/ui";
 import { addDays, overdue, shortName, sortTasks, today } from "@/lib/format";
-import type { Task, TaskStatus } from "@/lib/types";
+import type { Task, TaskEnv, TaskStatus } from "@/lib/types";
 
 const byDone = (a: Task, b: Task) =>
   (b.completedAt || "").localeCompare(a.completedAt || "");
@@ -119,7 +119,7 @@ const COLS: {
 
 export default function TasksPage() {
   const { db } = useData();
-  const { openTask, setStatus } = useTaskActions();
+  const { openTask, setStatus, markDone } = useTaskActions();
   const { toast } = useUi();
   const [view, setView] = useState<"board" | "list">("board");
   const [owner, setOwner] = useState<"all" | "mine" | "interns">("all");
@@ -130,6 +130,7 @@ export default function TasksPage() {
   const [range, setRange] = useState<DateRange>(NO_RANGE);
   const [focus, setFocus] = useState<"" | ColKey | "late">("");
   const [allDone, setAllDone] = useState(false);
+  const [envF, setEnvF] = useState<"" | TaskEnv | "unset">("");
   const [over, setOver] = useState<string | null>(null);
   const review = useExtensionReview();
   const [extOpened, setExtOpened] = useState(false);
@@ -276,6 +277,7 @@ export default function TasksPage() {
     setOver(null);
     const t = db.tasks.find((x) => x.id === id);
     if (t && t.status !== st && !(st === "Active" && t.status === "Backlog")) {
+      if (st === "Complete") return markDone(t);
       await setStatus(t, st);
       toast(`Moved to ${st === "Active" ? "To do" : st}`);
     }
@@ -506,6 +508,9 @@ export default function TasksPage() {
                     (t) =>
                       c.test(t) &&
                       (c.k !== "done" || doneCol(t)) &&
+                      (c.k !== "done" ||
+                        !envF ||
+                        (envF === "unset" ? !t.env : t.env === envF)) &&
                       (focus !== "late" || overdue(t)),
                   )
                   .sort(c.k === "done" ? byDone : sortTasks);
@@ -555,13 +560,47 @@ export default function TasksPage() {
                       </span>
                     </header>
                     {c.k === "done" ? (
-                      <p className="-mt-1 mb-2 px-1 text-[11px] text-slate-500">
-                        {range.preset
-                          ? `Completed · ${rangeLabel(range)}`
-                          : allDone
-                            ? "All completed tasks"
-                            : "Last 7 days"}
-                      </p>
+                      <>
+                        <p className="-mt-1 mb-2 px-1 text-[11px] text-slate-500">
+                          {range.preset
+                            ? `Completed · ${rangeLabel(range)}`
+                            : allDone
+                              ? "All completed tasks"
+                              : "Last 7 days"}
+                        </p>
+                        <div
+                          className="mb-2 flex flex-wrap gap-1 px-0.5"
+                          role="group"
+                          aria-label="Show completed by where it is"
+                        >
+                          {(
+                            [
+                              ["", "All"],
+                              ["Staging", "🧪 Staging"],
+                              ["Live", "🚀 Live"],
+                              ["None", "📄"],
+                            ] as const
+                          ).map(([k, l]) => {
+                            const n = scope.filter(
+                              (t) =>
+                                c.test(t) && doneCol(t) && (!k || t.env === k),
+                            ).length;
+                            if (k && !n) return null;
+                            return (
+                              <button
+                                key={k || "all"}
+                                type="button"
+                                aria-pressed={envF === k}
+                                onClick={() => setEnvF(k)}
+                                title={k === "None" ? "No deploy" : undefined}
+                                className={`min-h-[26px] rounded-full px-2 text-[11px] font-bold ${envF === k ? "bg-green-700 text-white" : k === "Staging" ? "bg-amber-50 text-amber-800 ring-1 ring-amber-300" : k === "Live" ? "bg-green-50 text-green-700 ring-1 ring-green-300" : "bg-white text-slate-600 ring-1 ring-slate-200"}`}
+                              >
+                                {l} {n}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
                     ) : (
                       <p className="-mt-1 mb-2 px-1 text-[11px] text-slate-500">
                         {c.hint}
