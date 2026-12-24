@@ -1,5 +1,5 @@
 // Sample data for demo mode only (never written to Firestore).
-import { addDays, today, uid } from "./format";
+import { addDays, iso, today, uid } from "./format";
 import { createVaultMeta, encrypt } from "./crypto";
 import type {
   Client,
@@ -596,6 +596,7 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
 
   const db: Db = {
     reports: [],
+    standups: [],
     projects,
     clients,
     onboarding,
@@ -1128,5 +1129,18 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
   link(/Payroll Cycle|Allowance Group/, hrMs[2].id);
   link(/EPF/, hrMs[3].id);
 
+  // demo: ticked items on open tasks were ticked on the last working day
+  const lastWork = (() => {
+    const d = new Date();
+    do d.setDate(d.getDate() - 1);
+    while (d.getDay() === 0 || d.getDay() === 6);
+    return iso(d);
+  })();
+  db.tasks.forEach((t) => {
+    if (t.status !== "Complete" && t.checklist)
+      t.checklist = t.checklist.map((c) =>
+        c.done ? { ...c, doneAt: lastWork } : c,
+      );
+  });
   return { db, vault: meta };
 }

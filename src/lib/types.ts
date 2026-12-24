@@ -126,6 +126,8 @@ export interface CheckItem {
   id: string;
   t: string;
   done: boolean;
+  /** Day it was ticked (for the daily stand-up). */
+  doneAt?: DateStr | null;
 }
 /** An intern asking for more time on a task. You approve or decline it. */
 export interface TaskExtension {
@@ -622,6 +624,63 @@ export interface WeeklyReport extends Base {
   auto?: boolean;
 }
 
+/** A line you typed into a daily stand-up (not from a task). */
+export interface StandupLine {
+  id: string;
+  /** "me" or an intern id. */
+  who: string;
+  kind: "plan" | "block";
+  text: string;
+}
+/** One row of a stand-up as shown (also kept frozen once presented). */
+export interface StandupItem {
+  taskId?: string;
+  title: string;
+  project: string;
+  desc: string;
+  /** done · review · staging · live · partial · not · plan */
+  state: string;
+  stateLabel: string;
+  prog: string;
+  lines: { mark: "done" | "new" | "todo" | "note"; text: string }[];
+  due: string;
+  late: boolean;
+  off?: boolean;
+}
+export interface StandupPerson {
+  who: string;
+  name: string;
+  role: string;
+  yday: StandupItem[];
+  plan: StandupItem[];
+  blocks: { text: string; action: string; project: string }[];
+  done: number;
+  total: number;
+}
+/** Daily software meeting, before 10 AM. Rows come from tasks; only your choices are stored. */
+export interface DailyStandup extends Base {
+  /** Meeting day. */
+  date: DateStr;
+  /** The working day it looks back on. */
+  prev: DateStr;
+  status: "draft" | "presented";
+  /** Per task: left out of today's plan, or why it wasn't done. */
+  marks: Record<string, { off?: boolean; why?: string }>;
+  /** Tasks you added to today's plan by hand. */
+  picked: string[];
+  lines: StandupLine[];
+  notes: string;
+  generatedAt: string;
+  /** Frozen rows, saved when presented. */
+  snap?: StandupPerson[] | null;
+  stats?: {
+    done: number;
+    total: number;
+    planned: number;
+    blockers: number;
+  } | null;
+}
+
 export interface Collections {
   tasks: Task;
   projects: Project;
@@ -636,6 +695,7 @@ export interface Collections {
   portalProgress: PortalProgress;
   profile: MentorProfile;
   reports: WeeklyReport;
+  standups: DailyStandup;
 }
 export type CollectionName = keyof Collections;
 export const COLLECTIONS: CollectionName[] = [
@@ -652,6 +712,7 @@ export const COLLECTIONS: CollectionName[] = [
   "portalProgress",
   "profile",
   "reports",
+  "standups",
 ];
 
 export type Db = { [K in CollectionName]: Collections[K][] };

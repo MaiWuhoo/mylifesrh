@@ -12,6 +12,7 @@ import {
   safeUrl,
   shortName,
   subLabel,
+  tickItem,
   today,
   uid,
   withStatusDates,
@@ -146,7 +147,7 @@ export function useTaskActions() {
             envVersion: d.version,
             doneNote: d.note,
             ...(d.tickAll && task.checklist?.length
-              ? { checklist: task.checklist.map((c) => ({ ...c, done: true })) }
+              ? { checklist: task.checklist.map((c) => tickItem(c, true)) }
               : {}),
           });
           closeModal();
@@ -783,7 +784,7 @@ function ChecklistEditor({
               onChange={(e) =>
                 onChange(
                   items.map((x) =>
-                    x.id === c.id ? { ...x, done: e.target.checked } : x,
+                    x.id === c.id ? tickItem(x, e.target.checked) : x,
                   ),
                 )
               }

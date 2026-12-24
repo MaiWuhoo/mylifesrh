@@ -16,6 +16,7 @@ import { usePortal } from "@/components/portal/PortalProvider";
 import { useUi } from "@/components/providers/UiProvider";
 import { Seg } from "@/components/ui";
 import {
+  tickItem,
   fmt,
   guessLinkType,
   safeUrl,
@@ -441,7 +442,7 @@ function Detail({
                     onChange={(e) =>
                       save({
                         checklist: t.checklist!.map((x) =>
-                          x.id === c.id ? { ...x, done: e.target.checked } : x,
+                          x.id === c.id ? tickItem(x, e.target.checked) : x,
                         ),
                       })
                     }

@@ -225,3 +225,13 @@ export const byCreated = (
 ) =>
   (a.createdAt || a.date).localeCompare(b.createdAt || b.date) ||
   a.title.localeCompare(b.title, undefined, { numeric: true });
+
+/** Tick or untick a checklist item, keeping the day it was ticked. */
+export const tickItem = <T extends { done: boolean; doneAt?: string | null }>(
+  c: T,
+  done: boolean,
+): T => ({
+  ...c,
+  done,
+  doneAt: done ? (c.done && c.doneAt ? c.doneAt : today()) : null,
+});
