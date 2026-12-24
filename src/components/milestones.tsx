@@ -282,6 +282,49 @@ export function MilestoneSection({ p }: { p: Project }) {
       { title: "New version", wide: true },
     );
 
+  const openRename = () => {
+    if (!group) return;
+    const from = group.key;
+    const live = !!from && bare(p.versionLive) === bare(from);
+    openModal(
+      <RenameVersionForm
+        from={from}
+        label={group.label}
+        count={group.items.length}
+        titlesHave={!!from && group.items.some((x) => x.title.includes(from))}
+        live={live ? p.versionLive : ""}
+        taken={groups.map((g) => g.key).filter((k) => k && k !== from)}
+        onCancel={closeModal}
+        onSave={async ({ to, titles, updateLive }) => {
+          await save({
+            milestones: raw.map((x) =>
+              (x.version ?? "").trim() === from
+                ? {
+                    ...x,
+                    version: to,
+                    title:
+                      titles && from ? x.title.split(from).join(to) : x.title,
+                  }
+                : x,
+            ),
+            ...(p.liveAskSkipped?.includes(from)
+              ? {
+                  liveAskSkipped: p.liveAskSkipped.map((v) =>
+                    v === from ? to : v,
+                  ),
+                }
+              : {}),
+            ...(updateLive ? { versionLive: liveFor(to) } : {}),
+          });
+          setPickedVer(to);
+          closeModal();
+          toast(`Renamed to Ver ${to}`);
+        }}
+      />,
+      { title: from ? `Rename ${group.label}` : "Name this version" },
+    );
+  };
+
   const picked = ms.find((m) => m.id === sel);
   const pickedTasks = picked
     ? db.tasks.filter((t) => t.milestoneId === picked.id).sort(sortTasks)
@@ -482,6 +525,15 @@ export function MilestoneSection({ p }: { p: Project }) {
           </select>
         )}
         <span className="flex-1" />
+        {!ro.on && group && (
+          <button
+            type="button"
+            onClick={openRename}
+            className="min-h-[38px] rounded-xl border border-[#e7e1ee] bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            ✎ {group.key ? "Rename version" : "Name version"}
+          </button>
+        )}
         {!ro.on && (
           <button
             type="button"
@@ -1124,6 +1176,141 @@ function Foot({
         {busy ? "Saving…" : label}
       </button>
     </div>
+  );
+}
+
+function RenameVersionForm({
+  from,
+  label,
+  count,
+  titlesHave,
+  live,
+  taken,
+  onSave,
+  onCancel,
+}: {
+  from: string;
+  label: string;
+  count: number;
+  titlesHave: boolean;
+  /** The project's Live version text when it matches this version, else "". */
+  live: string;
+  taken: string[];
+  onSave: (d: {
+    to: string;
+    titles: boolean;
+    updateLive: boolean;
+  }) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(from);
+  const [titles, setTitles] = useState(true);
+  const [updateLive, setUpdateLive] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const to = name.trim().replace(/^v(er)?\.?\s*/i, "");
+  const clash = taken.some((k) => k.toLowerCase() === to.toLowerCase());
+  const same = to === from;
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!to || clash || same || busy) return;
+        setBusy(true);
+        try {
+          await onSave({
+            to,
+            titles: titlesHave && titles,
+            updateLive: !!live && updateLive,
+          });
+        } finally {
+          setBusy(false);
+        }
+      }}
+      className="space-y-3.5"
+    >
+      <p className="-mt-2 text-sm text-slate-500">
+        {from ? (
+          <>
+            All {count} {count === 1 ? "milestone" : "milestones"} in{" "}
+            <b>{label}</b> move to the new name. Their tasks stay linked.
+          </>
+        ) : (
+          <>
+            Give the {count} {count === 1 ? "milestone" : "milestones"} with no
+            version a version name.
+          </>
+        )}
+      </p>
+      <label className="block text-sm font-semibold">
+        Version name
+        <span className="mt-1 flex items-center gap-2">
+          <span className="text-sm font-normal text-slate-500">Ver</span>
+          <input
+            autoFocus
+            required
+            className={inp}
+            placeholder="e.g. 2.7.6"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </span>
+        {clash && (
+          <span className="mt-1 block text-xs text-red-600">
+            Ver {to} already exists. Pick another name.
+          </span>
+        )}
+      </label>
+      {titlesHave && (
+        <label className="flex items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 accent-pink-600"
+            checked={titles}
+            onChange={(e) => setTitles(e.target.checked)}
+          />
+          <span>
+            Also change &quot;{from}&quot; in milestone titles
+            {to && !same ? (
+              <span className="block text-xs text-slate-500">
+                e.g. Release {from} → Release {to}
+              </span>
+            ) : null}
+          </span>
+        </label>
+      )}
+      {live && (
+        <label className="flex items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 accent-pink-600"
+            checked={updateLive}
+            onChange={(e) => setUpdateLive(e.target.checked)}
+          />
+          <span>
+            Update the project&apos;s Live version too
+            <span className="block text-xs text-slate-500">
+              It is {live} now.
+            </span>
+          </span>
+        </label>
+      )}
+      <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-[44px] rounded-xl border border-slate-200 px-4 text-sm font-semibold"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={!to || clash || same || busy}
+          className="min-h-[44px] rounded-xl bg-pink-600 px-5 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {busy ? "Saving…" : "Rename"}
+        </button>
+      </div>
+    </form>
   );
 }
 
