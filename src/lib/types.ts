@@ -334,6 +334,10 @@ export interface Zone {
   telegram: string;
   botName: string;
   botUsername: string;
+  /** Reference ID in the client's system, kept to copy and paste. */
+  refId?: string;
+  /** Company the zone sits under, for clients that group zones by company. */
+  company?: string;
   secrets: Partial<Record<SecretField, Encrypted>>;
 }
 export interface Client extends Base {
@@ -345,6 +349,8 @@ export interface Client extends Base {
   deployStatus: string;
   /** Shown as its own tab on Client Data (for clients with many zones). */
   pinned?: boolean;
+  /** Set for a tenant whose zones sit under companies (just names, in order). */
+  companies?: string[];
   zones: Zone[];
 }
 

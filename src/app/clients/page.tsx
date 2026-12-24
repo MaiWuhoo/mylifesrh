@@ -14,6 +14,17 @@ import { useData } from "@/components/providers/DataProvider";
 import { VaultBar } from "@/components/secrets";
 import { Select } from "@/components/ui";
 
+/** Number at the start of the client code ("35/KF" → 35), or Infinity. */
+const codeNo = (c: { tenant: string }) => {
+  const m = c.tenant.match(/\d+/);
+  return m ? Number(m[0]) : Infinity;
+};
+/** Client code number, low first; clients with no number go last by name. */
+const byCode = (
+  a: { tenant: string; name: string },
+  b: { tenant: string; name: string },
+) => codeNo(a) - codeNo(b) || a.name.localeCompare(b.name);
+
 export default function ClientsPage() {
   return (
     <Suspense>
@@ -70,7 +81,7 @@ function ClientData() {
       return { c, zs, keep: zs.length > 0 || !(srv || tok || (ql && !cm)) };
     })
     .filter((x) => x.keep)
-    .sort((a, b) => a.c.name.localeCompare(b.c.name));
+    .sort((a, b) => byCode(a.c, b.c));
   // a pinned tab or a filter shows the zones straight away
   const openSet =
     tabClient || filtering ? new Set(rows.map((r) => r.c.id)) : open;
@@ -148,6 +159,9 @@ function ClientData() {
             <h1 className="text-[26px] font-bold leading-tight">Client Data</h1>
             <p className="text-[13.5px] text-[#4b4769]">
               {db.clients.length} clients ·{" "}
+              {db.clients.some((c) => c.companies?.length)
+                ? `${db.clients.reduce((n, c) => n + (c.companies?.length ?? 0), 0)} companies · `
+                : ""}
               {db.clients.reduce((n, c) => n + c.zones.length, 0)} zones ·
               tokens encrypted in your browser
             </p>
@@ -228,7 +242,7 @@ function ClientData() {
               placeholder={
                 tabClient
                   ? `Search ${tabClient.name} zones…`
-                  : "Search client, zone, server, bot…"
+                  : "Search client, company, zone, server, bot…"
               }
               className="min-h-[40px] min-w-[200px] flex-1 rounded-[10px] border border-[#efe7f1] bg-white px-3 text-sm sm:max-w-xs"
             />

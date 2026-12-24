@@ -425,6 +425,11 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
       await Z("KV Beaufort", "kvbeaufort", "SRV22", "", "", false),
     ]),
   ];
+  // a tenant whose zones sit under companies
+  clients[0].companies = ["Alpha Guard Sabah", "Alpha Guard KK"];
+  clients[0].zones.forEach((z, i) => {
+    z.company = i === 1 ? "Alpha Guard KK" : "Alpha Guard Sabah";
+  });
 
   const O = (
     stage: string,

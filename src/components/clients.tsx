@@ -25,7 +25,7 @@ export function zoneMatches(z: Zone, q: string, srv: string, tok: string) {
     (!srv || z.server === srv) &&
     (!tok || (tok === "has" ? hasToken(z) : !hasToken(z))) &&
     (!q ||
-      `${z.zone} ${z.url} ${z.server} ${z.botName} ${z.botUsername} ${z.telegram}`
+      `${z.zone} ${z.refId ?? ""} ${z.company ?? ""} ${z.url} ${z.server} ${z.botName} ${z.botUsername} ${z.telegram}`
         .toLowerCase()
         .includes(q))
   );
@@ -86,6 +86,7 @@ export function useClientActions() {
     openModal(
       <ZoneForm
         z={z}
+        companies={c.companies}
         onCancel={closeModal}
         onDelete={
           z
@@ -488,11 +489,14 @@ function ClientForm({
 
 function ZoneForm({
   z,
+  companies,
   onSave,
   onCancel,
   onDelete,
 }: {
   z?: Zone;
+  /** The client's companies: shows a Company box when set. */
+  companies?: string[];
   onSave: (d: Omit<Zone, "id" | "secrets">) => Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
@@ -504,18 +508,42 @@ function ZoneForm({
     telegram: z?.telegram ?? "",
     botName: z?.botName ?? "",
     botUsername: z?.botUsername ?? "",
+    refId: z?.refId ?? "",
+    company: z?.company ?? companies?.[0] ?? "",
   });
   const set = (k: keyof typeof f, v: string) => setF((s) => ({ ...s, [k]: v }));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    await onSave(
-      Object.fromEntries(
-        Object.entries(f).map(([k, v]) => [k, v.trim()]),
-      ) as typeof f,
-    );
+    const out = Object.fromEntries(
+      Object.entries(f).map(([k, v]) => [k, v.trim()]),
+    ) as typeof f;
+    if (!companies?.length) {
+      const { company: _drop, ...rest } = out;
+      void _drop;
+      await onSave(rest);
+    } else await onSave(out);
   };
   return (
     <form onSubmit={submit} className="space-y-3">
+      {!!companies?.length && (
+        <Field label="Company">
+          <select
+            className={inputCls}
+            value={f.company}
+            onChange={(e) => set("company", e.target.value)}
+          >
+            {companies.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+            {f.company && !companies.includes(f.company) && (
+              <option value={f.company}>{f.company}</option>
+            )}
+            <option value="">No company</option>
+          </select>
+        </Field>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Zone name">
           <input
@@ -535,6 +563,14 @@ function ZoneForm({
           />
         </Field>
       </div>
+      <Field label="Reference ID">
+        <input
+          className={`${inputCls} font-mono`}
+          placeholder="ID in the client's system"
+          value={f.refId}
+          onChange={(e) => set("refId", e.target.value)}
+        />
+      </Field>
       <Field label="URL">
         <input
           type="url"

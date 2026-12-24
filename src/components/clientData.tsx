@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   useEffect,
   useState,
@@ -54,41 +55,76 @@ const ZONE_COLS: {
   { k: "telegram", label: "Telegram account", ph: "Telegram account" },
   { k: "botName", label: "Bot name", ph: "Bot name" },
   { k: "botUsername", label: "Bot username", ph: "@bot_username" },
+  { k: "refId", label: "Reference ID", ph: "Ref ID", mono: true },
 ];
+const CO_COL = {
+  k: "company" as const,
+  label: "Company",
+  req: true,
+  ph: "Company",
+  mono: false,
+};
+const colsFor = (withCo: boolean) =>
+  withCo ? [CO_COL, ...ZONE_COLS] : ZONE_COLS;
 export interface ZoneDraft {
   key: string;
+  company: string;
   zone: string;
   server: string;
   url: string;
   telegram: string;
   botName: string;
   botUsername: string;
+  refId: string;
 }
 const blankZone = (from?: Partial<ZoneDraft>): ZoneDraft => ({
   key: uid(),
+  company: from?.company ?? "",
   zone: "",
   server: from?.server ?? "",
   url: "",
   telegram: from?.telegram ?? "",
   botName: "",
   botUsername: "",
+  refId: "",
 });
-const filled = (z: ZoneDraft) => ZONE_COLS.some((c) => z[c.k].trim());
-const zoneOk = (z: ZoneDraft) =>
-  !!(z.zone.trim() && z.server.trim() && z.url.trim());
-const cleanZone = (z: ZoneDraft) => {
+const filled = (z: ZoneDraft) => ZONE_COLS.some((c) => (z[c.k] ?? "").trim());
+const zoneOk = (z: ZoneDraft, withCo = false) =>
+  !!(
+    z.zone.trim() &&
+    z.server.trim() &&
+    z.url.trim() &&
+    (!withCo || (z.company ?? "").trim())
+  );
+/** Company names typed in the rows that aren't in the list yet, in row order. */
+const newCompanies = (rows: ZoneDraft[], have: string[]) => {
+  const out: string[] = [];
+  for (const r of rows) {
+    const n = (r.company ?? "").trim();
+    if (
+      n &&
+      !have.some((h) => h.toLowerCase() === n.toLowerCase()) &&
+      !out.includes(n)
+    )
+      out.push(n);
+  }
+  return out;
+};
+const cleanZone = (z: ZoneDraft, withCo = false) => {
   const t = (s: string) => s.trim();
   let url = t(z.url);
   if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
   let bu = t(z.botUsername);
   if (bu && !bu.startsWith("@")) bu = `@${bu}`;
   return {
+    ...(withCo ? { company: t(z.company ?? "") } : {}),
     zone: t(z.zone),
     server: t(z.server),
     url,
     telegram: t(z.telegram),
     botName: t(z.botName),
     botUsername: bu,
+    refId: t(z.refId ?? ""),
   };
 };
 
@@ -98,11 +134,16 @@ export function ZoneTable({
   rows,
   setRows,
   showErrors,
+  companies,
 }: {
   rows: ZoneDraft[];
   setRows: (r: ZoneDraft[]) => void;
   showErrors: boolean;
+  /** Set for a tenant: adds a Company column first. */
+  companies?: string[];
 }) {
+  const withCo = !!companies;
+  const COLS = colsFor(withCo);
   const set = (i: number, k: keyof ZoneDraft, v: string) =>
     setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   const onPaste =
@@ -121,7 +162,7 @@ export function ZoneTable({
         const base = next[at] ?? blankZone();
         const upd = { ...base };
         cells.forEach((v, c) => {
-          const key = ZONE_COLS[col + c]?.k;
+          const key = COLS[col + c]?.k;
           if (key) upd[key] = v.trim();
         });
         next[at] = upd;
@@ -132,12 +173,24 @@ export function ZoneTable({
     `min-h-[38px] w-full min-w-0 rounded-[9px] border bg-white px-2.5 text-[13px] outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-100 ${bad ? "border-red-500" : "border-[#e3dceb]"} ${mono ? "font-mono" : ""}`;
   return (
     <div className="overflow-x-auto rounded-[14px] border border-[#ece4f0]">
-      <table className="w-full min-w-[980px] border-collapse text-left">
+      {withCo && (
+        <datalist id="zone-companies">
+          {companies!.map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+      )}
+      <table
+        className={`w-full border-collapse text-left ${withCo ? "min-w-[1300px]" : "min-w-[1120px]"}`}
+      >
         <thead>
           <tr className="bg-[#faf5fc] text-xs font-bold text-[#4b4769]">
             <th className="w-8 px-3 py-2.5">#</th>
-            {ZONE_COLS.map((c) => (
-              <th key={c.k} className="px-1.5 py-2.5">
+            {COLS.map((c) => (
+              <th
+                key={c.k}
+                className={`px-1.5 py-2.5 ${c.k === "company" ? "text-violet-700" : ""}`}
+              >
                 {c.label}
                 {c.req && <span className="text-pink-600"> *</span>}
               </th>
@@ -149,11 +202,15 @@ export function ZoneTable({
           {rows.map((r, i) => (
             <tr key={r.key} className="border-t border-[#f4eef6]">
               <td className="px-3 text-xs text-slate-500">{i + 1}</td>
-              {ZONE_COLS.map((c, ci) => (
-                <td key={c.k} className="px-1.5 py-1.5">
+              {COLS.map((c, ci) => (
+                <td
+                  key={c.k}
+                  className={`px-1.5 py-1.5 ${c.k === "company" ? "min-w-[180px]" : ""}`}
+                >
                   <input
                     aria-label={`${c.label}, zone ${i + 1}`}
-                    value={r[c.k]}
+                    list={c.k === "company" ? "zone-companies" : undefined}
+                    value={r[c.k] ?? ""}
                     placeholder={c.ph}
                     onChange={(e) => set(i, c.k, e.target.value)}
                     onPaste={onPaste(i, ci)}
@@ -164,10 +221,13 @@ export function ZoneTable({
                           setRows([...rows, blankZone(r)]);
                       }
                     }}
-                    className={inputCls(
-                      showErrors && !!c.req && filled(r) && !r[c.k].trim(),
+                    className={`${inputCls(
+                      showErrors &&
+                        !!c.req &&
+                        filled(r) &&
+                        !(r[c.k] ?? "").trim(),
                       c.mono,
-                    )}
+                    )} ${c.k === "company" ? "border-violet-200 bg-violet-50/60 font-semibold text-violet-800" : ""}`}
                   />
                 </td>
               ))}
@@ -186,6 +246,7 @@ export function ZoneTable({
                         url: "",
                         botName: "",
                         botUsername: "",
+                        refId: "",
                       },
                       ...rows.slice(i + 1),
                     ])
@@ -240,6 +301,7 @@ function Shell({
   onClose,
   children,
   footer,
+  page,
 }: {
   title: string;
   sub: string;
@@ -248,9 +310,12 @@ function Shell({
   onClose: () => void;
   children: ReactNode;
   footer: ReactNode;
+  page?: boolean;
 }) {
   return (
-    <div className="flex flex-col">
+    <div
+      className={`flex flex-col ${page ? "overflow-hidden rounded-[20px] border border-[#efe7f1] bg-white" : ""}`}
+    >
       <div className="flex flex-wrap items-center gap-3.5 border-b border-[#f1eaf3] px-6 py-4">
         <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-pink-100 text-xl text-pink-600">
           ◉
@@ -283,14 +348,16 @@ function Shell({
             ))}
           </ol>
         )}
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="h-10 w-10 text-lg text-slate-400 hover:text-slate-700"
-        >
-          ✕
-        </button>
+        {!page && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="h-10 w-10 text-lg text-slate-400 hover:text-slate-700"
+          >
+            ✕
+          </button>
+        )}
       </div>
       <div className="px-6 py-5">{children}</div>
       <div className="sticky bottom-0 flex flex-wrap items-center gap-2.5 border-t border-[#f1eaf3] bg-[#fdfbfe] px-6 py-3.5">
@@ -319,15 +386,21 @@ type Info = {
   companyRegister: string;
   deployStatus: string;
   pinned: boolean;
+  /** Tenant whose zones sit under companies. */
+  grouped?: boolean;
+  companies?: string[];
 };
 type Tokens = Record<string, Partial<Record<SecretField, string>>>;
 
 function AddClientWizard({
   defaultProject,
   onClose,
+  page,
 }: {
   defaultProject: string;
   onClose: () => void;
+  /** Shown as its own page (no ✕). */
+  page?: boolean;
 }) {
   const { db, add } = useData();
   const { toast } = useUi();
@@ -352,8 +425,12 @@ function AddClientWizard({
       companyRegister: "PENDING",
       deployStatus: "PENDING",
       pinned: false,
+      grouped: false,
+      companies: [""],
     },
   );
+  const grouped = !!info.grouped;
+  const coList = (info.companies ?? []).map((x) => x.trim()).filter(Boolean);
   const [zones, setZones] = useState<ZoneDraft[]>(
     draft?.zones?.length ? draft.zones : [blankZone(), blankZone()],
   );
@@ -384,9 +461,17 @@ function AddClientWizard({
   const anyTok = used.some((z) => tCount(z.key) > 0);
 
   const next = () => {
-    if (at === 0 && !info.name.trim()) return setErrs(true);
+    if (at === 0 && (!info.name.trim() || (grouped && !coList.length)))
+      return setErrs(true);
     if (at === 1) {
-      if (!used.length || used.some((z) => !zoneOk(z))) return setErrs(true);
+      if (!used.length || used.some((z) => !zoneOk(z, grouped)))
+        return setErrs(true);
+      // a company typed in a row joins the list
+      if (grouped) {
+        const add = newCompanies(used, coList);
+        if (add.length)
+          setInfo((s) => ({ ...s, companies: [...coList, ...add] }));
+      }
     }
     setErrs(false);
     setAt(at + 1);
@@ -407,9 +492,13 @@ function AddClientWizard({
             const val = tok[z.key]?.[s.f]?.trim();
             if (val) secrets[s.f] = await v.enc(val);
           }
-        out.push({ id: uid(), ...cleanZone(z), secrets });
+        out.push({ id: uid(), ...cleanZone(z, grouped), secrets });
       }
+      const companies = grouped
+        ? [...coList, ...newCompanies(used, coList)]
+        : undefined;
       await add("clients", {
+        ...(companies ? { companies } : {}),
         name: info.name.trim(),
         tenant: info.tenant.trim(),
         projectId: info.projectId || null,
@@ -487,6 +576,7 @@ function AddClientWizard({
       steps={STEPS}
       at={at}
       onClose={onClose}
+      page={page}
       footer={footer}
     >
       <p className="mb-3 text-sm font-semibold lg:hidden">
@@ -602,6 +692,113 @@ function AddClientWizard({
               ))}
             </div>
           </fieldset>
+          <fieldset className="md:col-span-2">
+            <legend className="mb-1 text-xs font-semibold text-[#4b4769]">
+              How are the zones grouped?
+            </legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(
+                [
+                  [true, "Tenant with companies", "Tenant › Company › Zone"],
+                  [
+                    false,
+                    "One company, no tenant",
+                    "Company › Zone (as before)",
+                  ],
+                ] as const
+              ).map(([g, l, sub]) => (
+                <label
+                  key={l}
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-3 ${grouped === g ? "border-2 border-pink-500 bg-pink-50/60" : "border-[#e3dceb]"}`}
+                >
+                  <input
+                    type="radio"
+                    name="grouped"
+                    checked={grouped === g}
+                    onChange={() => setI("grouped", g)}
+                    className="mt-1 accent-pink-600"
+                  />
+                  <span>
+                    <b className="block text-sm">{l}</b>
+                    <span className="text-xs text-slate-500">{sub}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {grouped && (
+            <div className="md:col-span-2">
+              <span className="mb-1 block text-xs font-semibold text-[#4b4769]">
+                Companies under this tenant{" "}
+                <span className="text-pink-600">*</span>
+              </span>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(info.companies ?? [""]).map((n, i, arr) => (
+                  <span key={i} className="flex items-center gap-2">
+                    <span aria-hidden="true">🏢</span>
+                    <input
+                      className={field}
+                      value={n}
+                      aria-label={`Company ${i + 1}`}
+                      placeholder="Company name"
+                      onChange={(e) =>
+                        setInfo((s) => ({
+                          ...s,
+                          companies: arr.map((x, j) =>
+                            j === i ? e.target.value : x,
+                          ),
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          setInfo((s) => ({ ...s, companies: [...arr, ""] }));
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remove company ${i + 1}`}
+                      onClick={() =>
+                        setInfo((s) => ({
+                          ...s,
+                          companies:
+                            arr.length > 1
+                              ? arr.filter((_, j) => j !== i)
+                              : [""],
+                        }))
+                      }
+                      className="h-10 w-10 flex-none rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setInfo((s) => ({
+                    ...s,
+                    companies: [...(s.companies ?? []), ""],
+                  }))
+                }
+                className="mt-2 text-[13px] font-semibold text-pink-700 hover:underline"
+              >
+                + Add company
+              </button>
+              <p className="mt-1 text-xs text-slate-500">
+                Just names. Zones hold the server, URL and tokens. You can add
+                more companies later.
+              </p>
+              {errs && !coList.length && (
+                <p className="mt-1 text-xs text-red-600">
+                  Add at least one company, or pick &quot;One company, no
+                  tenant&quot;.
+                </p>
+              )}
+            </div>
+          )}
           <label className="flex items-center gap-2 text-sm md:col-span-2">
             <input
               type="checkbox"
@@ -623,11 +820,18 @@ function AddClientWizard({
               not asked here.
             </span>
           </div>
-          <ZoneTable rows={zones} setRows={setZones} showErrors={errs} />
+          <ZoneTable
+            rows={zones}
+            setRows={setZones}
+            showErrors={errs}
+            companies={grouped ? coList : undefined}
+          />
           {errs && (
             <p className="text-sm text-red-600">
               {used.length
-                ? "Every zone needs a zone name, server and URL."
+                ? grouped
+                  ? "Every zone needs a company, zone name, server and URL."
+                  : "Every zone needs a zone name, server and URL."
                 : "Add at least one zone."}
             </p>
           )}
@@ -635,9 +839,12 @@ function AddClientWizard({
             <p className="rounded-xl bg-pink-50 px-3.5 py-3 text-[12.5px] leading-relaxed text-pink-900">
               <b>Paste from Excel</b>
               <br />
-              Copy the columns Zone, Server, URL (and Telegram account, Bot
-              name, Bot username if you have them), click the first box and
-              paste. Each line becomes a zone.
+              Copy the columns {grouped ? "Company, " : ""}Zone, Server, URL
+              (and Telegram account, Bot name, Bot username, Reference ID if you
+              have them), click the first box and paste. Each line becomes a
+              zone.
+              {grouped &&
+                " A company that isn't in the list yet is added to it."}
             </p>
             <p className="rounded-xl bg-violet-50 px-3.5 py-3 text-[12.5px] leading-relaxed text-violet-900">
               <b>Same server or Telegram for all?</b>
@@ -703,7 +910,14 @@ function AddClientWizard({
                   const n = tCount(z.key);
                   return (
                     <tr key={z.key} className="border-t border-[#f4eef6]">
-                      <td className="px-3.5 text-[13px] font-bold">{z.zone}</td>
+                      <td className="px-3.5 text-[13px] font-bold">
+                        {z.zone}
+                        {grouped && z.company && (
+                          <span className="block text-[11px] font-medium text-violet-700">
+                            🏢 {z.company}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-1.5 font-mono text-xs text-slate-500">
                         {z.server}
                       </td>
@@ -769,6 +983,12 @@ function AddClientWizard({
               <dd className="font-semibold">{info.name}</dd>
               <dt className="text-slate-500">Code</dt>
               <dd className="font-semibold">{info.tenant || "—"}</dd>
+              <dt className="text-slate-500">Grouping</dt>
+              <dd className="font-semibold">
+                {grouped
+                  ? `Tenant · ${coList.length} ${coList.length === 1 ? "company" : "companies"}`
+                  : "No tenant"}
+              </dd>
               <dt className="text-slate-500">Project</dt>
               <dd className="font-semibold">
                 {db.projects.find((p) => p.id === info.projectId)?.name ?? "—"}
@@ -786,6 +1006,9 @@ function AddClientWizard({
             <ul className="max-h-56 space-y-1 overflow-y-auto">
               {used.map((z) => (
                 <li key={z.key}>
+                  {grouped && z.company && (
+                    <span className="text-violet-700">{z.company} › </span>
+                  )}
                   ⌖ <b>{z.zone}</b> ·{" "}
                   <span className="font-mono text-xs">{z.server}</span>
                   {z.botUsername && (
@@ -821,31 +1044,54 @@ function AddClientWizard({
 }
 
 /* ------------------------------------------------- add zones to a client */
-function AddZones({ c, onClose }: { c: Client; onClose: () => void }) {
+function AddZones({
+  c,
+  company,
+  onClose,
+}: {
+  c: Client;
+  /** Pre-filled company for every new row. */
+  company?: string;
+  onClose: () => void;
+}) {
   const { patch } = useData();
   const { toast } = useUi();
-  const last = c.zones.at(-1);
+  const withCo = !!c.companies?.length;
+  const last =
+    [...c.zones].reverse().find((z) => !company || z.company === company) ??
+    c.zones.at(-1);
   const [rows, setRows] = useState<ZoneDraft[]>([
-    blankZone({ server: last?.server, telegram: last?.telegram }),
+    blankZone({
+      server: last?.server,
+      telegram: last?.telegram,
+      company: withCo ? (company ?? c.companies![0]) : "",
+    }),
   ]);
   const [errs, setErrs] = useState(false);
   const used = rows.filter(filled);
   const save = async () => {
-    if (!used.length || used.some((z) => !zoneOk(z))) return setErrs(true);
+    if (!used.length || used.some((z) => !zoneOk(z, withCo)))
+      return setErrs(true);
+    const add = withCo ? newCompanies(used, c.companies!) : [];
     await patch("clients", c.id, {
+      ...(add.length ? { companies: [...c.companies!, ...add] } : {}),
       zones: [
         ...c.zones,
-        ...used.map((z) => ({ id: uid(), ...cleanZone(z), secrets: {} })),
+        ...used.map((z) => ({
+          id: uid(),
+          ...cleanZone(z, withCo),
+          secrets: {},
+        })),
       ],
     });
     toast(
-      `${used.length} ${used.length === 1 ? "zone" : "zones"} added to ${c.name}`,
+      `${used.length} ${used.length === 1 ? "zone" : "zones"} added to ${company ?? c.name}`,
     );
     onClose();
   };
   return (
     <Shell
-      title={`Add zones · ${c.name}`}
+      title={`Add zones · ${company ? `${c.name} › ${company}` : c.name}`}
       sub="One row per zone. Paste rows from Excel to add many at once. Tokens are added from Credentials afterwards."
       onClose={onClose}
       footer={
@@ -860,11 +1106,18 @@ function AddZones({ c, onClose }: { c: Client; onClose: () => void }) {
         </>
       }
     >
-      <ZoneTable rows={rows} setRows={setRows} showErrors={errs} />
+      <ZoneTable
+        rows={rows}
+        setRows={setRows}
+        showErrors={errs}
+        companies={withCo ? c.companies : undefined}
+      />
       {errs && (
         <p className="mt-2 text-sm text-red-600">
           {used.length
-            ? "Every zone needs a zone name, server and URL."
+            ? withCo
+              ? "Every zone needs a company, zone name, server and URL."
+              : "Every zone needs a zone name, server and URL."
             : "Add at least one zone."}
         </p>
       )}
@@ -872,26 +1125,217 @@ function AddZones({ c, onClose }: { c: Client; onClose: () => void }) {
   );
 }
 
+/** Add, rename or remove a company on a client. */
+function CompanyForm({
+  c,
+  from,
+  onClose,
+}: {
+  c: Client;
+  /** Company to rename; unset adds a new one. */
+  from?: string;
+  onClose: () => void;
+}) {
+  const { patch } = useData();
+  const { toast, confirm } = useUi();
+  const [name, setName] = useState(from ?? "");
+  const [busy, setBusy] = useState(false);
+  const list = c.companies ?? [];
+  const n = name.trim();
+  const clash = list.some(
+    (x) => x !== from && x.toLowerCase() === n.toLowerCase(),
+  );
+  const inCo = from ? c.zones.filter((z) => z.company === from).length : 0;
+  const save = async () => {
+    if (!n || clash || busy) return;
+    setBusy(true);
+    try {
+      if (from)
+        await patch("clients", c.id, {
+          companies: list.map((x) => (x === from ? n : x)),
+          zones: c.zones.map((z) =>
+            z.company === from ? { ...z, company: n } : z,
+          ),
+        });
+      else await patch("clients", c.id, { companies: [...list, n] });
+      toast(from ? "Company renamed" : `${n} added`);
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!from) return;
+    if (
+      !(await confirm(
+        inCo ? (
+          <>
+            Remove <b>{from}</b>? Its {inCo}{" "}
+            {inCo === 1 ? "zone stays" : "zones stay"} on the client under
+            &quot;No company&quot;.
+          </>
+        ) : (
+          <>
+            Remove <b>{from}</b>?
+          </>
+        ),
+      ))
+    )
+      return;
+    const rest = list.filter((x) => x !== from);
+    await patch("clients", c.id, {
+      companies: rest,
+      zones: c.zones.map((z) =>
+        z.company === from ? { ...z, company: "" } : z,
+      ),
+    });
+    toast("Company removed");
+    onClose();
+  };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+      className="space-y-3"
+    >
+      {!from && !list.length && (
+        <p className="-mt-1 text-sm text-slate-500">
+          {c.name} becomes a tenant. Its {c.zones.length} current{" "}
+          {c.zones.length === 1 ? "zone shows" : "zones show"} under &quot;No
+          company&quot; until you move them with ✎ Edit zone.
+        </p>
+      )}
+      <label className="block text-sm font-semibold">
+        Company name
+        <input
+          autoFocus
+          required
+          className={`${field} mt-1`}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Warisan Guard Sdn Bhd"
+        />
+        {clash && (
+          <span className="mt-1 block text-xs font-normal text-red-600">
+            This company is already on {c.name}.
+          </span>
+        )}
+      </label>
+      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+        {from && (
+          <button
+            type="button"
+            onClick={remove}
+            className="min-h-[42px] rounded-[11px] px-2 text-sm font-semibold text-red-600 hover:bg-red-50"
+          >
+            Remove company
+          </button>
+        )}
+        <span className="flex-1" />
+        <button type="button" className={btnGhost} onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className={btnMain}
+          disabled={!n || clash || busy || n === from}
+        >
+          {from ? "Rename" : "Add company"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** The add-client wizard as its own page (/clients/new). */
+export function AddClientPage({ defaultProject }: { defaultProject: string }) {
+  const router = useRouter();
+  return (
+    <div className="space-y-3">
+      <nav className="text-[13px] text-slate-500" aria-label="Breadcrumb">
+        <Link href="/clients" className="text-pink-700 hover:underline">
+          ‹ Client Data
+        </Link>{" "}
+        / <b className="text-[#1e1b3a]">Add client</b>
+      </nav>
+      <AddClientWizard
+        page
+        defaultProject={defaultProject}
+        onClose={() => router.push("/clients")}
+      />
+    </div>
+  );
+}
+
 export function useClientData() {
   const { openModal, closeModal } = useUi();
+  const router = useRouter();
   return {
     addClient: (defaultProject = "") =>
-      openModal(
-        <AddClientWizard
-          defaultProject={defaultProject}
-          onClose={closeModal}
-        />,
-        { title: "Add Client", huge: true },
+      router.push(
+        `/clients/new${defaultProject ? `?project=${encodeURIComponent(defaultProject)}` : ""}`,
       ),
-    addZones: (c: Client) =>
-      openModal(<AddZones c={c} onClose={closeModal} />, {
+    addZones: (c: Client, company?: string) =>
+      openModal(<AddZones c={c} company={company} onClose={closeModal} />, {
         title: `Add zones to ${c.name}`,
         huge: true,
+      }),
+    editCompany: (c: Client, from?: string) =>
+      openModal(<CompanyForm c={c} from={from} onClose={closeModal} />, {
+        title: from ? `Rename ${from}` : `Add company · ${c.name}`,
       }),
   };
 }
 
+/** A reference ID with a one-tap copy button. */
+function RefId({ v, big }: { v: string; big?: boolean }) {
+  const { toast } = useUi();
+  return (
+    <span
+      className={`inline-flex max-w-full items-center gap-1 font-mono ${big ? "text-[12.5px]" : "text-[11px] text-slate-500"}`}
+    >
+      {!big && <span className="font-sans">Ref</span>}
+      <span className="truncate">{v}</span>
+      <button
+        type="button"
+        aria-label={`Copy reference ID ${v}`}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(v);
+            toast("Reference ID copied");
+          } catch {
+            toast("Couldn't copy. Select it and copy instead.");
+          }
+        }}
+        className="flex h-6 min-w-[24px] items-center justify-center rounded-md font-sans text-pink-700 hover:bg-pink-50"
+      >
+        ⧉
+      </button>
+    </span>
+  );
+}
+
 /* ------------------------------------------------------------ client list */
+/** Zones grouped by company for a tenant; one headless group otherwise. */
+function groupsOf(c: Client, zs: Zone[]) {
+  const list = c.companies ?? [];
+  if (!list.length)
+    return [{ head: false, name: null as string | null, zs, all: c.zones }];
+  const g = list.map((name) => ({
+    head: true,
+    name: name as string | null,
+    zs: zs.filter((z) => z.company === name),
+    all: c.zones.filter((z) => z.company === name),
+  }));
+  const loose = (z: Zone) => !z.company || !list.includes(z.company);
+  const rest = c.zones.filter(loose);
+  if (rest.length)
+    g.push({ head: true, name: null, zs: zs.filter(loose), all: rest });
+  const filtered = zs.length !== c.zones.length;
+  return g.filter((x) => !filtered || x.zs.length > 0);
+}
 export function ClientList({
   rows,
   open,
@@ -907,9 +1351,10 @@ export function ClientList({
 }) {
   const { db } = useData();
   const { openClient } = useClientActions();
-  const { addZones } = useClientData();
+  const { addZones, editCompany } = useClientData();
+  const [coOpen, setCoOpen] = useState<Set<string>>(new Set());
   const grid =
-    "grid grid-cols-[28px_minmax(0,1.8fr)_minmax(0,0.9fr)_70px_110px_110px_76px] items-center gap-2";
+    "grid grid-cols-[28px_minmax(0,1.8fr)_minmax(0,0.9fr)_96px_110px_110px_76px] items-center gap-2";
   return (
     <div className="overflow-x-auto rounded-xl border border-[#f1eaf3]">
       <div className="min-w-[820px]">
@@ -955,6 +1400,11 @@ export function ClientList({
                       >
                         {c.name}
                       </Link>
+                      {!!c.companies?.length && (
+                        <span className="rounded-md bg-violet-100 px-1.5 text-[10px] font-bold text-violet-700">
+                          TENANT
+                        </span>
+                      )}
                       <PinButton c={c} />
                     </span>
                     <span className="block text-[11.5px] text-slate-500">
@@ -964,7 +1414,14 @@ export function ClientList({
                 </span>
                 <span className="truncate text-[12.5px]">{proj}</span>
                 <span className="text-[12.5px]">
-                  {c.zones.length} {c.zones.length === 1 ? "zone" : "zones"}
+                  <b className="font-semibold">
+                    {c.zones.length} {c.zones.length === 1 ? "zone" : "zones"}
+                  </b>
+                  <span className="block text-[11px] text-slate-400">
+                    {c.companies?.length
+                      ? `${c.companies.length} ${c.companies.length === 1 ? "company" : "companies"}`
+                      : "No tenant"}
+                  </span>
                 </span>
                 <span>
                   <span
@@ -1002,67 +1459,174 @@ export function ClientList({
                 </span>
               </div>
               {isOpen && (
-                <div className="mb-3 ml-[42px] mr-3 overflow-hidden rounded-xl border border-[#f3e3ef] bg-white">
-                  <div className="grid h-[34px] grid-cols-[minmax(0,1.1fr)_minmax(0,0.55fr)_minmax(0,1.4fr)_200px_110px] items-center gap-2 bg-[#fdf6fa] px-3 text-[11.5px] font-bold text-[#4b4769]">
-                    <span>Zone</span>
-                    <span>Server</span>
-                    <span>URL</span>
-                    <span>Tokens</span>
-                    <span />
-                  </div>
-                  {zs.map((z) => (
-                    <div
-                      key={z.id}
-                      className={`grid min-h-[44px] grid-cols-[minmax(0,1.1fr)_minmax(0,0.55fr)_minmax(0,1.4fr)_200px_110px] items-center gap-2 border-t border-[#f6eef4] px-3 text-[12.5px] ${picked?.zid === z.id ? "bg-pink-50" : ""}`}
-                    >
-                      <b className="truncate">⌖ {z.zone}</b>
-                      <span className="truncate font-mono text-[11.5px]">
-                        {z.server || "—"}
-                      </span>
-                      {z.url ? (
-                        <a
-                          href={z.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="truncate text-pink-700 hover:underline"
-                        >
-                          {z.url.replace(/^https?:\/\//, "")} ↗
-                        </a>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                      <span className="flex gap-1 whitespace-nowrap">
-                        {SECRETS.map((s) => (
-                          <span
-                            key={s.f}
-                            className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-bold ${chip(!!z.secrets?.[s.f])}`}
-                          >
-                            {z.secrets?.[s.f] ? "✓" : "–"} {s.short}
-                          </span>
-                        ))}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => pick(c, z)}
-                        className="min-h-[30px] rounded-lg border border-pink-300 bg-white text-[11.5px] font-semibold text-pink-700 hover:bg-pink-50"
+                <div className="mb-3 ml-[42px] mr-3 space-y-2">
+                  {groupsOf(c, zs).map((g, gi) => {
+                    const key = `${c.id}::${g.name ?? ""}`;
+                    const filtered = zs.length !== c.zones.length;
+                    const gOpen =
+                      !g.head ||
+                      filtered ||
+                      coOpen.has(key) !== (gi === 0 || g.name === null);
+                    const missing = g.all.filter((z) => !hasToken(z)).length;
+                    return (
+                      <div
+                        key={key}
+                        className="overflow-hidden rounded-xl border border-[#f3e3ef] bg-white"
                       >
-                        ⚿ Credentials
-                      </button>
-                    </div>
-                  ))}
-                  {!zs.length && (
-                    <p className="border-t border-[#f6eef4] px-3 py-2.5 text-xs text-slate-500">
-                      No zones match these filters.
-                    </p>
-                  )}
-                  <div className="border-t border-[#f6eef4] px-3 py-2 text-xs">
+                        {g.head && (
+                          <div
+                            className={`flex min-h-[46px] flex-wrap items-center gap-2.5 bg-[#fbf7ff] px-3 py-1.5 ${gOpen ? "border-b border-[#efe5fa]" : ""}`}
+                          >
+                            <button
+                              type="button"
+                              aria-expanded={gOpen}
+                              onClick={() =>
+                                setCoOpen((o) => {
+                                  const n = new Set(o);
+                                  if (n.has(key)) n.delete(key);
+                                  else n.add(key);
+                                  return n;
+                                })
+                              }
+                              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                            >
+                              <span className="w-3 text-[11px] text-slate-500">
+                                {gOpen ? "▾" : "▸"}
+                              </span>
+                              <span className="flex h-7 w-7 flex-none items-center justify-center rounded-lg bg-violet-100 text-sm">
+                                🏢
+                              </span>
+                              <b
+                                className={`truncate text-[13.5px] ${g.name ? "" : "italic text-slate-500"}`}
+                              >
+                                {g.name ?? "No company"}
+                              </b>
+                              <span className="rounded-full border border-[#e9ddf7] bg-white px-2 text-[11.5px] font-semibold">
+                                {g.all.length}{" "}
+                                {g.all.length === 1 ? "zone" : "zones"}
+                              </span>
+                              {g.all.length > 0 && (
+                                <span
+                                  className={`text-[11.5px] font-semibold ${missing ? "text-red-600" : "text-green-600"}`}
+                                >
+                                  ·{" "}
+                                  {missing
+                                    ? `${missing} without token`
+                                    : "all tokens in"}
+                                </span>
+                              )}
+                            </button>
+                            {g.name && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => addZones(c, g.name!)}
+                                  className="min-h-[32px] rounded-lg px-2 text-xs font-semibold text-pink-700 hover:bg-pink-50"
+                                >
+                                  + Add zone
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => editCompany(c, g.name!)}
+                                  aria-label={`Rename ${g.name}`}
+                                  className="min-h-[32px] rounded-lg px-2 text-xs text-slate-500 hover:bg-slate-100"
+                                >
+                                  ✎ Rename
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                        {gOpen && (
+                          <>
+                            {g.zs.length > 0 && (
+                              <div className="grid h-[34px] grid-cols-[minmax(0,1.1fr)_minmax(0,0.55fr)_minmax(0,1.4fr)_200px_110px] items-center gap-2 bg-[#fdf6fa] px-3 text-[11.5px] font-bold text-[#4b4769]">
+                                <span>Zone</span>
+                                <span>Server</span>
+                                <span>URL</span>
+                                <span>Tokens</span>
+                                <span />
+                              </div>
+                            )}
+                            {g.zs.map((z) => (
+                              <div
+                                key={z.id}
+                                className={`grid min-h-[44px] grid-cols-[minmax(0,1.1fr)_minmax(0,0.55fr)_minmax(0,1.4fr)_200px_110px] items-center gap-2 border-t border-[#f6eef4] px-3 text-[12.5px] ${picked?.zid === z.id ? "bg-pink-50" : ""}`}
+                              >
+                                <span className="min-w-0">
+                                  <b className="block truncate">⌖ {z.zone}</b>
+                                  {z.refId && <RefId v={z.refId} />}
+                                </span>
+                                <span className="truncate font-mono text-[11.5px]">
+                                  {z.server || "—"}
+                                </span>
+                                {z.url ? (
+                                  <a
+                                    href={z.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="truncate text-pink-700 hover:underline"
+                                  >
+                                    {z.url.replace(/^https?:\/\//, "")} ↗
+                                  </a>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                                <span className="flex gap-1 whitespace-nowrap">
+                                  {SECRETS.map((sc) => (
+                                    <span
+                                      key={sc.f}
+                                      className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-bold ${chip(!!z.secrets?.[sc.f])}`}
+                                    >
+                                      {z.secrets?.[sc.f] ? "✓" : "–"} {sc.short}
+                                    </span>
+                                  ))}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => pick(c, z)}
+                                  className="min-h-[30px] rounded-lg border border-pink-300 bg-white text-[11.5px] font-semibold text-pink-700 hover:bg-pink-50"
+                                >
+                                  ⚿ Credentials
+                                </button>
+                              </div>
+                            ))}
+                            {!g.zs.length && (
+                              <p className="px-3 py-2.5 text-xs text-slate-500">
+                                {g.all.length
+                                  ? "No zones match these filters."
+                                  : "No zones yet."}
+                              </p>
+                            )}
+                            {!g.head && (
+                              <div className="border-t border-[#f6eef4] px-3 py-2 text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() => addZones(c)}
+                                  className="font-semibold text-pink-700 hover:underline"
+                                >
+                                  + Add zone
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <div className="flex flex-wrap items-center gap-3 px-1 text-[12.5px]">
                     <button
                       type="button"
-                      onClick={() => addZones(c)}
+                      onClick={() => editCompany(c)}
                       className="font-semibold text-pink-700 hover:underline"
                     >
-                      + Add zone
+                      + Add company
                     </button>
+                    <span className="text-slate-400">
+                      {c.companies?.length
+                        ? "Move a zone to another company from ✎ Edit zone."
+                        : "Group this client's zones by company (makes it a tenant)."}
+                    </span>
                   </div>
                 </div>
               )}
@@ -1291,7 +1855,9 @@ export function CredentialsPanel({
     if (hasToken(z) && !(await v.ensureUnlocked())) return;
     const lines = [
       `Client: ${c.name}${c.tenant ? ` (${c.tenant})` : ""}`,
+      ...(z.company ? [`Company: ${z.company}`] : []),
       `Zone: ${z.zone}`,
+      ...(z.refId ? [`Reference ID: ${z.refId}`] : []),
       `Server: ${z.server}`,
       `URL: ${z.url}`,
     ];
@@ -1380,7 +1946,14 @@ export function CredentialsPanel({
               <>
                 <div className="rounded-[14px] border border-[#f3e3ef] bg-[#fffafd] p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <b className="text-[15px]">{z.zone}</b>
+                    <b className="text-[15px]">
+                      {z.company && (
+                        <span className="block text-[11.5px] font-semibold text-violet-700">
+                          🏢 {z.company}
+                        </span>
+                      )}
+                      {z.zone}
+                    </b>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${chip(c.deployStatus === "DEPLOYED" ? true : "warn")}`}
                     >
@@ -1388,6 +1961,8 @@ export function CredentialsPanel({
                     </span>
                   </div>
                   <dl className="mt-2 grid grid-cols-[84px_1fr] gap-x-2 gap-y-1 text-[12.5px]">
+                    <dt className="text-slate-500">Reference ID</dt>
+                    <dd>{z.refId ? <RefId v={z.refId} big /> : "—"}</dd>
                     <dt className="text-slate-500">Server</dt>
                     <dd className="font-mono">{z.server || "—"}</dd>
                     <dt className="text-slate-500">Access URL</dt>
