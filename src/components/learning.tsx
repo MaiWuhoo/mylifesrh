@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- images come from Cloudinary (already optimised) or data URLs in demo mode */
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { byCreated, fmt, safeUrl } from "@/lib/format";
 import { imgUrl } from "@/lib/images";
 import { renderMarkdown } from "@/lib/markdown";
@@ -868,105 +868,349 @@ function PdfView({ pdf }: { pdf: NonNullable<LNote["pdf"]> }) {
   );
 }
 
+const ZOOM_MIN = 50;
+const ZOOM_MAX = 400;
+const clampZoom = (z: number) =>
+  Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)));
+
+/** Typing somewhere, or a popup is open: leave the keys alone. */
+const keysBusy = (e: KeyboardEvent) => {
+  const t = e.target as HTMLElement | null;
+  return (
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    !!t?.closest("input, textarea, select, [contenteditable=true]") ||
+    !!document.querySelector("[role=dialog]")
+  );
+};
+
+/**
+ * Uploaded pages, one at a time: ‹ › and page numbers to flip, zoom in and
+ * out (buttons, Ctrl + scroll, pinch, double-click, + − 0 keys), drag to move
+ * around when zoomed, and full screen.
+ */
 function ImagePages({ images }: { images: LNote["images"] }) {
   const many = images.length > 1;
-  // two or more pictures sit side by side; one per row shows each page at full width
-  const [cols, setCols] = useState<1 | 2>(many ? 2 : 1);
+  const [at, setAt] = useState(0);
   const [zoom, setZoom] = useState(100);
+  const [full, setFull] = useState(false);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [ratio, setRatio] = useState<Record<number, number>>({});
+  const wrap = useRef<HTMLDivElement>(null);
+  const view = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; y: number; l: number; t: number } | null>(
+    null,
+  );
+  const pinch = useRef(new Map<number, { x: number; y: number }>());
+  const pinchStart = useRef<{ d: number; z: number } | null>(null);
+  const zoomRef = useRef(zoom);
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  const i = Math.min(at, images.length - 1);
+  const im = images[i];
+  const r =
+    ratio[i] ?? (im.width && im.height ? im.width / im.height : 210 / 297);
+  // "Fit" = the whole page shows inside the box; zoom is a % of that.
+  const pad = 32;
+  const fitW = Math.max(
+    120,
+    Math.min(box.w - pad, (box.h - pad) * r) || box.w - pad,
+  );
+  const w = (fitW * zoom) / 100;
+  const zoomed = w > box.w - pad + 1 || w / r > box.h - pad + 1;
+
+  const go = (n: number) => {
+    setAt(Math.max(0, Math.min(images.length - 1, n)));
+    const v = view.current;
+    if (v) {
+      v.scrollTop = 0;
+      v.scrollLeft = Math.max(0, (v.scrollWidth - v.clientWidth) / 2);
+    }
+  };
+  /** Zooms around a point of the box (default: its middle). */
+  const zoomTo = (z: number, px?: number, py?: number) => {
+    const v = view.current;
+    const next = clampZoom(z);
+    const old = zoomRef.current;
+    if (!v || next === old) return setZoom(next);
+    const cx = px ?? v.clientWidth / 2;
+    const cy = py ?? v.clientHeight / 2;
+    const fx = (v.scrollLeft + cx) / v.scrollWidth;
+    const fy = (v.scrollTop + cy) / v.scrollHeight;
+    zoomRef.current = next;
+    setZoom(next);
+    requestAnimationFrame(() => {
+      v.scrollLeft = fx * v.scrollWidth - cx;
+      v.scrollTop = fy * v.scrollHeight - cy;
+    });
+  };
+  const step = (dir: 1 | -1) =>
+    zoomTo(zoomRef.current * (dir > 0 ? 1.25 : 0.8));
+
+  // Size of the viewing box.
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    const ro = new ResizeObserver(() =>
+      setBox({ w: v.clientWidth, h: v.clientHeight }),
+    );
+    ro.observe(v);
+    return () => ro.disconnect();
+  }, []);
+  // Full screen on and off (Esc included).
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === wrap.current);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+  // Ctrl + scroll (and trackpad pinch) zooms; plain scroll still scrolls.
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const rect = v.getBoundingClientRect();
+      zoomTo(
+        zoomRef.current * Math.exp(-e.deltaY / 300),
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+      );
+    };
+    v.addEventListener("wheel", wheel, { passive: false });
+    return () => v.removeEventListener("wheel", wheel);
+  });
+  // ← → flip, + − zoom, 0 fit.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (keysBusy(e)) return;
+      if (e.key === "ArrowRight" && many) go(i + 1);
+      else if (e.key === "ArrowLeft" && many) go(i - 1);
+      else if (e.key === "+" || e.key === "=") step(1);
+      else if (e.key === "-" || e.key === "_") step(-1);
+      else if (e.key === "0") setZoom(100);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void wrap.current?.requestFullscreen?.().catch(() => {});
+  };
+
   const b =
-    "flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm hover:bg-white disabled:opacity-40";
+    "flex h-9 min-w-9 items-center justify-center rounded-lg border border-[#e7e1ee] bg-white px-2.5 text-[13px] font-semibold hover:bg-slate-50 disabled:opacity-40";
+  const nav =
+    "absolute top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white text-xl shadow-[0_2px_10px_rgba(30,27,58,0.18)] hover:bg-pink-50 disabled:pointer-events-none disabled:opacity-0";
+
   return (
-    <div className="overflow-hidden rounded-xl border border-[#eee8f2]">
-      <div className="flex flex-wrap items-center gap-1 border-b border-[#eee8f2] bg-slate-50 px-3 py-1.5 text-sm">
-        <span className="mr-auto text-xs font-semibold text-slate-600">
-          {images.length} {images.length === 1 ? "picture" : "pictures"}
+    <div
+      ref={wrap}
+      className={`flex flex-col overflow-hidden border border-[#eee8f2] bg-white ${full ? "h-screen" : "rounded-xl"}`}
+    >
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#eee8f2] px-3 py-2">
+        <span className="mr-auto text-[13px] font-semibold text-[#1b1838]">
+          🖼 {images.length} {images.length === 1 ? "page" : "pages"}
         </span>
+        <button
+          type="button"
+          className={b}
+          aria-label="Zoom out"
+          disabled={zoom <= ZOOM_MIN}
+          onClick={() => step(-1)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className={`${b} min-w-[64px]`}
+          aria-label={`Zoom ${zoom}%. Back to 100%`}
+          title="Back to 100%"
+          onClick={() => setZoom(100)}
+        >
+          {zoom}%
+        </button>
+        <button
+          type="button"
+          className={b}
+          aria-label="Zoom in"
+          disabled={zoom >= ZOOM_MAX}
+          onClick={() => step(1)}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className={b}
+          onClick={() => setZoom(100)}
+          title="Show the whole page"
+        >
+          Fit
+        </button>
+        <span className="mx-1 h-5 w-px bg-[#e7e1ee]" />
+        <button type="button" className={b} onClick={toggleFull}>
+          {full ? "✕ Exit full screen" : "⇱ Full screen"}
+        </button>
+      </div>
+
+      <div className="relative min-h-0 flex-1">
         {many && (
-          <span className="inline-flex rounded-lg bg-white p-0.5 ring-1 ring-[#eee8f2]">
-            {(
-              [
-                [2, "Side by side"],
-                [1, "One per row"],
-              ] as const
-            ).map(([k, l]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={cols === k}
-                onClick={() => setCols(k)}
-                className="rounded-md px-2.5 py-1 text-xs font-semibold"
-                style={
-                  cols === k
-                    ? { background: "#1b1838", color: "#fff" }
-                    : { color: "#4b4869" }
-                }
-              >
-                {l}
-              </button>
-            ))}
-          </span>
-        )}
-        {cols === 1 && (
           <>
-            <span className="mx-1 h-4 w-px bg-slate-200" />
             <button
-              className={b}
-              aria-label="Zoom out"
-              onClick={() => setZoom((z) => Math.max(60, z - 20))}
+              type="button"
+              className={`${nav} left-3`}
+              aria-label="Previous page"
+              disabled={i === 0}
+              onClick={() => go(i - 1)}
             >
-              −
-            </button>
-            <button className={b} onClick={() => setZoom(100)}>
-              Fit width
+              ‹
             </button>
             <button
-              className={b}
-              aria-label="Zoom in"
-              onClick={() => setZoom((z) => Math.min(200, z + 20))}
+              type="button"
+              className={`${nav} right-3`}
+              aria-label="Next page"
+              disabled={i === images.length - 1}
+              onClick={() => go(i + 1)}
             >
-              +
+              ›
             </button>
           </>
         )}
-      </div>
-      <div
-        className={`overflow-x-auto bg-slate-100 p-3 sm:p-4 ${cols === 2 ? "grid gap-3 sm:grid-cols-2" : "space-y-4"}`}
-      >
-        {images.map((im, i) => (
-          <figure
-            key={im.url + i}
-            className="mx-auto w-full"
-            style={
-              cols === 1
-                ? { width: `${zoom}%`, maxWidth: zoom > 100 ? "none" : 900 }
-                : undefined
+        <div
+          ref={view}
+          className={`overflow-auto bg-slate-100 ${full ? "h-full" : "h-[min(78vh,880px)] min-h-[360px]"} ${zoomed ? "cursor-grab active:cursor-grabbing" : ""}`}
+          style={{ touchAction: zoomed ? "none" : "pan-y" }}
+          onDoubleClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (zoom > 100) setZoom(100);
+            else zoomTo(200, e.clientX - rect.left, e.clientY - rect.top);
+          }}
+          onPointerDown={(e) => {
+            pinch.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pinch.current.size === 2) {
+              const [p, q] = [...pinch.current.values()];
+              pinchStart.current = {
+                d: Math.hypot(p.x - q.x, p.y - q.y),
+                z: zoomRef.current,
+              };
+              drag.current = null;
+              return;
             }
+            if (!zoomed || e.button !== 0) return;
+            const v = e.currentTarget;
+            drag.current = {
+              x: e.clientX,
+              y: e.clientY,
+              l: v.scrollLeft,
+              t: v.scrollTop,
+            };
+            v.setPointerCapture(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (pinch.current.has(e.pointerId))
+              pinch.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pinchStart.current && pinch.current.size === 2) {
+              const [p, q] = [...pinch.current.values()];
+              const d = Math.hypot(p.x - q.x, p.y - q.y);
+              const rect = e.currentTarget.getBoundingClientRect();
+              zoomTo(
+                (pinchStart.current.z * d) / (pinchStart.current.d || 1),
+                (p.x + q.x) / 2 - rect.left,
+                (p.y + q.y) / 2 - rect.top,
+              );
+              return;
+            }
+            const d = drag.current;
+            if (!d) return;
+            e.currentTarget.scrollLeft = d.l - (e.clientX - d.x);
+            e.currentTarget.scrollTop = d.t - (e.clientY - d.y);
+          }}
+          onPointerUp={(e) => {
+            pinch.current.delete(e.pointerId);
+            if (pinch.current.size < 2) pinchStart.current = null;
+            drag.current = null;
+          }}
+          onPointerCancel={(e) => {
+            pinch.current.delete(e.pointerId);
+            pinchStart.current = null;
+            drag.current = null;
+          }}
+        >
+          <div
+            className="flex min-h-full min-w-full items-center justify-center p-4"
+            style={{ width: zoomed ? w + pad : undefined }}
           >
-            <a
-              href={im.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open full size"
-            >
-              <img
-                src={imgUrl({ publicId: "", ...im })}
-                alt={many ? `Picture ${i + 1}` : "Picture"}
-                loading={i > 1 ? "lazy" : "eager"}
-                className="block h-auto w-full rounded-md bg-white shadow-[0_2px_10px_rgba(30,27,58,0.12)]"
-                style={
-                  im.width && im.height
-                    ? { aspectRatio: `${im.width} / ${im.height}` }
-                    : undefined
-                }
-              />
-            </a>
-            {many && (
-              <figcaption className="mt-1 text-center text-xs text-slate-500">
-                {i + 1} of {images.length} · tap to open full size
-              </figcaption>
-            )}
-          </figure>
-        ))}
+            <img
+              key={im.url + i}
+              src={imgUrl({ publicId: "", ...im })}
+              alt={many ? `Page ${i + 1} of ${images.length}` : "Picture"}
+              draggable={false}
+              onLoad={(e) => {
+                const t = e.currentTarget;
+                if (t.naturalWidth && t.naturalHeight && !ratio[i])
+                  setRatio((o) => ({
+                    ...o,
+                    [i]: t.naturalWidth / t.naturalHeight,
+                  }));
+              }}
+              className="block h-auto max-w-none select-none rounded-md bg-white shadow-[0_2px_10px_rgba(30,27,58,0.12)]"
+              style={{ width: box.w ? w : "100%", aspectRatio: `${r}` }}
+            />
+          </div>
+        </div>
+        {zoomed && (
+          <span className="pointer-events-none absolute bottom-3 right-4 rounded-full bg-[#1b1838]/85 px-3 py-1.5 text-xs text-white">
+            ✋ Drag to move around
+          </span>
+        )}
+        {/* the next page loads early so flipping is instant */}
+        {images[i + 1] && (
+          <link
+            rel="prefetch"
+            as="image"
+            href={imgUrl({ publicId: "", ...images[i + 1] })}
+          />
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-[#eee8f2] px-3 py-2">
+        <b className="min-w-[48px] text-[13px] text-[#1b1838]">
+          {i + 1} / {images.length}
+        </b>
+        {many && (
+          <div
+            className="flex flex-1 flex-wrap justify-center gap-1.5"
+            role="group"
+            aria-label="Pages"
+          >
+            {images.map((_, k) => (
+              <button
+                key={k}
+                type="button"
+                aria-label={`Page ${k + 1}`}
+                aria-current={k === i ? "page" : undefined}
+                onClick={() => go(k)}
+                className={`h-8 min-w-8 rounded-lg px-1.5 text-xs font-bold ${k === i ? "bg-pink-600 text-white" : "border border-[#e7e1ee] bg-white text-[#4b4769] hover:bg-pink-50"}`}
+              >
+                {k + 1}
+              </button>
+            ))}
+          </div>
+        )}
+        <a
+          href={im.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${b} ml-auto`}
+        >
+          ⇱ Full size ↗
+        </a>
       </div>
     </div>
   );
@@ -1028,6 +1272,9 @@ export function NoteDetail({
     related.length > 0 ||
     links.length > 0;
   const words = (n.content ?? "").split(/\s+/).filter(Boolean).length;
+  // With several pages, the summary sits right above them as a TL;DR.
+  const tldr = !!n.summary?.trim() && n.images.length > 1;
+  const readMin = Math.max(1, Math.round(n.images.length * 1.2 + words / 200));
   const folderShort = (n.folder || NO_FOLDER).split(/\s[-–]\s/)[0];
   const meta: [string, string][] = [
     [
@@ -1086,7 +1333,7 @@ export function NoteDetail({
                   </span>
                 )}
               </h1>
-              {n.summary && (
+              {n.summary && !tldr && (
                 <p className="mt-1 text-sm text-slate-600">{n.summary}</p>
               )}
               <div className="mt-2 flex flex-wrap gap-1">
@@ -1141,6 +1388,19 @@ export function NoteDetail({
               </a>
             )}
             {n.pdf && <PdfView pdf={n.pdf} />}
+            {tldr && (
+              <div className="flex items-start gap-3 rounded-2xl border border-pink-200 bg-[#fff7fb] px-4 py-3">
+                <span aria-hidden="true" className="text-lg">
+                  💡
+                </span>
+                <p className="text-sm leading-relaxed text-[#1b1838]">
+                  <b className="text-pink-700">TL;DR</b> · {n.summary}{" "}
+                  <span className="text-slate-500">
+                    · {n.images.length} pages · about {readMin} min
+                  </span>
+                </p>
+              </div>
+            )}
             {n.images.length > 0 && <ImagePages images={n.images} />}
             {n.content.trim() && (
               <div
