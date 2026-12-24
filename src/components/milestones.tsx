@@ -167,6 +167,27 @@ export function MilestoneSection({ p }: { p: Project }) {
   );
   const past = groups.filter((g) => pastHidden.has(g.key));
 
+  /** Asks, unlinks its tasks and deletes the milestone. True when deleted. */
+  const delM = async (m: Milestone) => {
+    const linked = db.tasks.filter((t) => t.milestoneId === m.id);
+    if (
+      !(await confirm(
+        <>
+          Delete milestone <b>{m.title}</b>?
+          {linked.length ? (
+            <> Its {linked.length} task(s) are kept but unlinked.</>
+          ) : null}
+        </>,
+      ))
+    )
+      return false;
+    for (const t of linked) await patch("tasks", t.id, { milestoneId: null });
+    await saveList(raw.filter((x) => x.id !== m.id));
+    if (sel === m.id) setSel(null);
+    toast("Milestone deleted");
+    return true;
+  };
+
   const openM = (m?: Milestone, version?: string) =>
     openModal(
       <MilestoneForm
@@ -191,24 +212,7 @@ export function MilestoneSection({ p }: { p: Project }) {
         onDelete={
           m
             ? async () => {
-                const linked = db.tasks.filter((t) => t.milestoneId === m.id);
-                if (
-                  !(await confirm(
-                    <>
-                      Delete milestone <b>{m.title}</b>?
-                      {linked.length ? (
-                        <> Its {linked.length} task(s) are kept but unlinked.</>
-                      ) : null}
-                    </>,
-                  ))
-                )
-                  return;
-                for (const t of linked)
-                  await patch("tasks", t.id, { milestoneId: null });
-                await saveList(raw.filter((x) => x.id !== m.id));
-                if (sel === m.id) setSel(null);
-                closeModal();
-                toast("Milestone deleted");
+                if (await delM(m)) closeModal();
               }
             : undefined
         }
@@ -849,83 +853,35 @@ export function MilestoneSection({ p }: { p: Project }) {
               </section>
             </div>
 
-            {picked ? (
-              <section className="rounded-2xl border border-pink-100 bg-pink-50/40 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold">{picked.title}</p>
-                    <p className="text-xs text-slate-500">
-                      {picked.kind} · {picked.status}
-                      {picked.doneOn ? ` on ${fmt(picked.doneOn)}` : ""}
-                      {picked.manual ? " (set by hand)" : ""} · {range(picked)}
-                    </p>
-                    {picked.notes && (
-                      <p className="mt-1 whitespace-pre-line text-sm text-slate-600">
-                        {picked.notes}
-                      </p>
-                    )}
-                  </div>
-                  {!ro.on && (
-                    <div className="flex flex-wrap gap-2">
-                      {picked.status === "Completed" && !picked.manual ? (
-                        <span className="flex min-h-[40px] items-center rounded-xl bg-green-50 px-3 text-sm font-semibold text-green-700">
-                          ✓ Done (all its tasks are complete)
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => toggleDone(picked)}
-                          className={`min-h-[40px] rounded-xl px-3 text-sm font-semibold ${picked.manual ? "border border-slate-300 bg-white text-slate-700" : "bg-green-600 text-white hover:bg-green-700"}`}
-                        >
-                          {picked.manual
-                            ? "Mark as not done"
-                            : "✓ Mark as done"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openTask(undefined, {
-                            projectId: p.id,
-                            milestoneId: picked.id,
-                            dueDate: picked.end,
-                          })
-                        }
-                        className="min-h-[40px] rounded-xl border border-pink-300 bg-white px-3 text-sm font-semibold text-pink-700"
-                      >
-                        + Task here
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openM(raw.find((x) => x.id === picked.id))
-                        }
-                        className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
-                      >
-                        Edit
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {pickedTasks.length ? (
-                  <ul className="mt-2 divide-y divide-slate-100 rounded-lg bg-white px-2">
-                    {pickedTasks.map((t) => (
-                      <TaskRow key={t.id} task={t} showProject={false} />
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-2 text-sm text-slate-500">
-                    No tasks linked yet. Use + Task here, or link tasks in Edit.
-                  </p>
-                )}
-              </section>
-            ) : (
-              <p className="text-xs text-slate-400">
-                Click a milestone to see its tasks.
-                {unlinked
-                  ? ` ${unlinked} open task(s) in this project aren't linked to a milestone.`
-                  : ""}
-              </p>
+            <p className="text-xs text-slate-400">
+              Click a milestone to see its tasks.
+              {unlinked
+                ? ` ${unlinked} open task(s) in this project aren't linked to a milestone.`
+                : ""}
+            </p>
+            {picked && (
+              <MilestoneDialog
+                m={picked}
+                tasks={pickedTasks}
+                list={ms}
+                project={p.name}
+                ro={ro.on}
+                onPick={setSel}
+                onClose={() => setSel(null)}
+                onDone={() => toggleDone(picked)}
+                onTask={() =>
+                  openTask(undefined, {
+                    projectId: p.id,
+                    milestoneId: picked.id,
+                    dueDate: picked.end,
+                  })
+                }
+                onEdit={() => openM(raw.find((x) => x.id === picked.id))}
+                onDelete={() => {
+                  const r = raw.find((x) => x.id === picked.id);
+                  if (r) void delM(r);
+                }}
+              />
             )}
           </div>
 
@@ -1798,5 +1754,286 @@ export function CurrentTimeline({
         </span>
       </div>
     </section>
+  );
+}
+
+/* -------------------- milestone popup -------------------- */
+const KIND_ICON: Record<string, string> = {
+  Design: "✎",
+  Development: "</>",
+  Testing: "⚗",
+  Enhancement: "✦",
+  Release: "◆",
+};
+
+/** Milestone details as a popup over the timeline (no scrolling down to a panel). */
+function MilestoneDialog({
+  m,
+  tasks,
+  list,
+  project,
+  ro,
+  onPick,
+  onClose,
+  onDone,
+  onTask,
+  onEdit,
+  onDelete,
+}: {
+  m: MilestoneView;
+  tasks: Task[];
+  list: MilestoneView[];
+  project: string;
+  ro: boolean;
+  onPick: (id: string) => void;
+  onClose: () => void;
+  onDone: () => void;
+  onTask: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const idx = list.findIndex((x) => x.id === m.id);
+  const prev = idx > 0 ? list[idx - 1] : undefined;
+  const next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : undefined;
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      // another popup (task form, confirm) on top handles its own keys
+      if (
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"]:not([data-ms])',
+        )
+      )
+        return;
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowLeft" && prev) onPick(prev.id);
+      if (e.key === "ArrowRight" && next) onPick(next.id);
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose, onPick, prev, next]);
+  const sd = (d: string) =>
+    new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    });
+  const t0 = today();
+  const c = KIND_HEX[m.kind] ?? "#db2777";
+  const done = m.status === "Completed";
+  const pct = done ? 100 : m.total ? Math.round((m.done / m.total) * 100) : 0;
+  const a = m.start || m.end;
+  const b = m.end || m.start;
+  const when = !a
+    ? ["When", "No date", ""]
+    : done
+      ? ["Finished", m.doneOn ? sd(m.doneOn) : "Done", "text-green-700"]
+      : a > t0
+        ? (() => {
+            const n = daysBetween(t0, a);
+            return [
+              "Starts in",
+              n === 1 ? "Tomorrow" : `${n} days`,
+              "text-violet-700",
+            ];
+          })()
+        : b! >= t0
+          ? (() => {
+              const n = daysBetween(t0, b!);
+              return [
+                "Days left",
+                n === 0 ? "Ends today" : `${n} ${n === 1 ? "day" : "days"}`,
+                "text-pink-700",
+              ];
+            })()
+          : ["Late by", `${daysBetween(b!, t0)} days`, "text-red-700"];
+  const timing = doneTiming(m);
+  const chipCls =
+    m.overdue && !done ? "bg-red-50 text-red-700" : ST_CHIP[m.status];
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-end justify-center bg-[#1e1b3a]/40 sm:items-start sm:p-4 sm:pt-[8vh]"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        data-ms=""
+        aria-label={m.title}
+        className="fade max-h-[88vh] w-full overflow-y-auto rounded-t-[22px] bg-white shadow-2xl sm:max-w-[760px] sm:rounded-[22px]"
+        style={{ borderTop: `5px solid ${c}` }}
+      >
+        <div className="flex items-start gap-3.5 px-6 pb-4 pt-5">
+          <span
+            className="flex h-[46px] w-[46px] flex-none items-center justify-center rounded-[13px] text-lg font-bold"
+            style={{ background: `${c}1f`, color: c }}
+          >
+            {KIND_ICON[m.kind] ?? "◆"}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-bold leading-tight">{m.title}</h2>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${chipCls}`}
+              >
+                {m.overdue && !done ? "Overdue" : m.status}
+              </span>
+              {m.version && (
+                <span className="rounded-full bg-pink-100 px-2.5 py-0.5 text-[11.5px] font-bold text-pink-700">
+                  Ver {m.version}
+                </span>
+              )}
+              {timing && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${timing.late ? "bg-red-50 text-red-700" : "bg-green-50 text-green-700"}`}
+                >
+                  {timing.label}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-[13px] text-slate-500">
+              {project} · {m.kind} milestone
+              {idx >= 0 ? ` · ${idx + 1} of ${list.length}` : ""}
+              {m.manual ? " · marked done by hand" : ""}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Previous milestone"
+            disabled={!prev}
+            onClick={() => prev && onPick(prev.id)}
+            className="h-9 w-9 flex-none rounded-[10px] border border-[#efe7f1] disabled:opacity-30"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="Next milestone"
+            disabled={!next}
+            onClick={() => next && onPick(next.id)}
+            className="h-9 w-9 flex-none rounded-[10px] border border-[#efe7f1] disabled:opacity-30"
+          >
+            ›
+          </button>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            className="h-9 w-9 flex-none text-lg text-slate-400 hover:text-slate-700"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 px-6 pb-4 sm:grid-cols-4">
+          {(
+            [
+              [
+                "Dates",
+                a ? (a === b ? sd(a) : `${sd(a)} – ${sd(b!)}`) : "No date",
+                "",
+              ],
+              when,
+              ["Progress", `${pct}%`, ""],
+              [
+                "Next",
+                next
+                  ? `${next.kind === "Release" ? "◆ " : ""}${next.title}`
+                  : "—",
+                "",
+              ],
+            ] as string[][]
+          ).map(([k, v, cls]) => (
+            <div
+              key={k}
+              className="min-w-0 rounded-[14px] border border-[#efe7f1] px-3 py-2.5"
+            >
+              <span className="text-[11.5px] text-slate-500">{k}</span>
+              <b className={`block truncate text-[15px] ${cls}`} title={v}>
+                {v}
+              </b>
+            </div>
+          ))}
+        </div>
+
+        <div className="px-6 pb-2">
+          <div className="mb-2 flex items-center gap-2">
+            <b className="flex-1 text-[15px]">
+              Tasks in this milestone ({tasks.length})
+            </b>
+            {m.total > 0 && (
+              <span className="text-[12.5px] text-slate-500">
+                {m.done} of {m.total} done
+              </span>
+            )}
+          </div>
+          <div className="mb-2.5 h-[7px] rounded-full bg-[#eef0f6]">
+            <div
+              className="h-[7px] rounded-full bg-green-600"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          {tasks.length ? (
+            <ul className="divide-y divide-slate-100 rounded-xl border border-[#f1eaf3] px-2">
+              {tasks.map((t) => (
+                <TaskRow key={t.id} task={t} showProject={false} />
+              ))}
+            </ul>
+          ) : (
+            <p className="rounded-xl bg-[#faf6fb] px-3.5 py-3 text-sm text-slate-500">
+              No tasks linked yet.
+              {ro ? "" : " Use + Task here, or link tasks in Edit."}
+            </p>
+          )}
+        </div>
+
+        {m.notes && (
+          <div className="px-6 pb-4 pt-2">
+            <b className="mb-1.5 block text-[13px]">Notes</b>
+            <p className="whitespace-pre-line rounded-xl border border-[#efe7f1] px-3 py-2.5 text-[13px] text-slate-600">
+              {m.notes}
+            </p>
+          </div>
+        )}
+
+        {!ro && (
+          <div className="sticky bottom-0 mt-2 flex flex-wrap items-center gap-2.5 border-t border-[#f1eaf3] bg-[#fdfbfe] px-6 py-3.5">
+            <button
+              type="button"
+              onClick={onDelete}
+              className="min-h-[42px] rounded-[11px] border border-red-200 bg-white px-3.5 text-[13.5px] text-red-700 hover:bg-red-50"
+            >
+              Delete
+            </button>
+            <span className="flex-1" />
+            <button
+              type="button"
+              onClick={onEdit}
+              className="min-h-[42px] rounded-[11px] border border-[#e7e1ee] bg-white px-4 text-[13.5px] font-semibold hover:bg-slate-50"
+            >
+              ✎ Edit
+            </button>
+            <button
+              type="button"
+              onClick={onTask}
+              className="min-h-[42px] rounded-[11px] border border-pink-300 bg-white px-4 text-[13.5px] font-semibold text-pink-700 hover:bg-pink-50"
+            >
+              + Task here
+            </button>
+            {done && !m.manual ? (
+              <span className="flex min-h-[42px] items-center rounded-[11px] bg-green-50 px-3.5 text-[13.5px] font-semibold text-green-700">
+                ✓ Done (all its tasks are complete)
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={onDone}
+                className={`min-h-[42px] rounded-[11px] px-4 text-[13.5px] font-semibold ${m.manual ? "border border-slate-300 bg-white text-slate-700" : "bg-green-600 text-white hover:bg-green-700"}`}
+              >
+                {m.manual ? "Mark as not done" : "✓ Mark as done"}
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
