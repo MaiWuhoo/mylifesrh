@@ -20,19 +20,23 @@ import {
 } from "@/lib/types";
 import {
   addCount,
-  DOC_INFO,
+  docInfo,
   docStatus,
   docTypesOf,
   emptyCount,
   moduleCount,
+  moduleNeeds,
   pctOf,
   projectCount,
+  subNeeds,
 } from "@/lib/docs";
+import type { DocKey, DocMetaMap } from "@/lib/types";
 import {
   CountChips,
   DocChip,
   DocLegend,
   DocTypesForm,
+  NeedsChips,
   ReadyLine,
   Ring,
   useDocEditor,
@@ -233,6 +237,7 @@ export function ModulesTab({
   const { openTask } = useTaskActions();
   const people = usePeople(p);
   const keys = docTypesOf(p);
+  const info = (k: DocKey) => docInfo(k, p);
   // ?mod=<id> (from the Docs tracker) opens that module.
   const [focus] = useState(() =>
     typeof window === "undefined"
@@ -247,10 +252,7 @@ export function ModulesTab({
   const subs = p.modules.reduce((n, m) => n + m.subs.length, 0);
   const toggle = (id: string) =>
     setOpen((o) => (o.includes(id) ? o.filter((x) => x !== id) : [...o, id]));
-  const editDoc = useDocEditor(
-    (_, d) => save(d),
-    () => people,
-  );
+  const editDoc = useDocEditor((_, d) => save(d));
   const all = projectCount(p, keys);
 
   // ...and scrolls to it.
@@ -277,7 +279,13 @@ export function ModulesTab({
         onSave={async (d) => {
           await save({
             modules: m
-              ? p.modules.map((x) => (x.id === m.id ? { ...x, ...d } : x))
+              ? p.modules.map((x) => {
+                  if (x.id !== m.id) return x;
+                  const next = { ...x, ...d };
+                  // "Every doc type" is stored as no list at all.
+                  if (!d.needs) delete next.needs;
+                  return next;
+                })
               : [...p.modules, { id: uid(), ...d }],
           });
           closeModal();
@@ -303,19 +311,19 @@ export function ModulesTab({
   const openTypes = () =>
     openModal(
       <DocTypesForm
-        value={keys}
+        p={p}
         onCancel={closeModal}
-        onSave={async (k) => {
-          await save({ docTypes: k });
+        onSave={async (d) => {
+          await save(d);
           closeModal();
           toast("Saved");
         }}
       />,
-      { title: "Documents to track" },
+      { title: `⚙ Doc types · ${p.name}`, wide: true },
     );
 
-  const hasMissing = (h: Module | SubModule) =>
-    keys.some((k) => docStatus(h, k) === "missing");
+  const hasMissing = (m: Module, s: SubModule) =>
+    subNeeds(keys, m, s).some((k) => docStatus(s, k) === "missing");
   const shown = missingOnly
     ? p.modules.filter((m) => moduleCount(m, keys).missing > 0)
     : p.modules;
@@ -387,14 +395,17 @@ export function ModulesTab({
               </button>
             )}
           </section>
-          <DocLegend keys={keys} />
+          <DocLegend types={keys.map(info)} />
         </>
       )}
 
       {shown.map((m) => {
         const on = open.includes(m.id);
         const c = moduleCount(m, keys);
-        const rows = missingOnly ? m.subs.filter(hasMissing) : m.subs;
+        const rows = missingOnly
+          ? m.subs.filter((s) => hasMissing(m, s))
+          : m.subs;
+        const own = moduleNeeds(keys, m);
         return (
           <section
             key={m.id}
@@ -430,14 +441,16 @@ export function ModulesTab({
                 </span>
               </button>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-[#8a87a6]">
-                  Module docs
-                </span>
-                {keys.map((k) => (
+                {own.length > 0 && (
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[#8a87a6]">
+                    Module docs
+                  </span>
+                )}
+                {own.map((k) => (
                   <DocChip
                     key={k}
                     h={m}
-                    k={k}
+                    t={info(k)}
                     where={m.name}
                     onEdit={ro.on ? undefined : () => editDoc(p, m.id, null, k)}
                   />
@@ -503,28 +516,28 @@ export function ModulesTab({
             {on && (
               <div className="mt-4 overflow-x-auto">
                 {rows.length ? (
-                  <table className="w-full min-w-[820px] text-sm">
+                  <table className="w-full min-w-[640px] text-sm">
                     <thead>
                       <tr className="bg-[#fdf2f8] text-left text-[13px] font-bold text-[#1e1b3a]">
                         <th className="w-16 rounded-l-xl px-4 py-3">#</th>
-                        <th className="px-3 py-3">Sub-module</th>
-                        {keys.map((k) => (
-                          <th
-                            key={k}
-                            className="w-[104px] px-1 py-3 text-center"
-                          >
-                            {DOC_INFO[k].label}
-                          </th>
-                        ))}
-                        <th className="w-20 rounded-r-xl px-4 py-3 text-right">
+                        <th className="w-[26%] px-3 py-3">Sub-module</th>
+                        <th className="px-3 py-3">Documents</th>
+                        <th className="w-28 rounded-r-xl px-4 py-3 text-right">
                           Ready
                         </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#f3eff6]">
                       {rows.map((s) => {
-                        const sc = addCount(emptyCount(), s, keys);
+                        const need = subNeeds(keys, m, s);
+                        const sc = addCount(emptyCount(), s, need);
                         const sp = pctOf(sc);
+                        const tone =
+                          sp === 100
+                            ? "#16a34a"
+                            : sp >= 50
+                              ? "#b45309"
+                              : "#dc2626";
                         return (
                           <tr key={s.id}>
                             <td className="px-4 py-2.5">
@@ -542,33 +555,49 @@ export function ModulesTab({
                                 </span>
                               )}
                             </td>
-                            {keys.map((k) => (
-                              <td key={k} className="px-1 py-2.5 text-center">
-                                <DocChip
-                                  wide
-                                  h={s}
-                                  k={k}
-                                  where={`${m.name} › ${s.name}`}
-                                  onEdit={
-                                    ro.on
-                                      ? undefined
-                                      : () => editDoc(p, m.id, s.id, k)
-                                  }
-                                />
-                              </td>
-                            ))}
-                            <td
-                              className="px-4 py-2.5 text-right text-[13px] font-bold"
-                              style={{
-                                color:
-                                  sp === 100
-                                    ? "#16a34a"
-                                    : sp >= 50
-                                      ? "#b45309"
-                                      : "#dc2626",
-                              }}
-                            >
-                              {sc.done}/{sc.need}
+                            <td className="px-3 py-2.5">
+                              {need.length ? (
+                                <span className="flex flex-wrap gap-1.5">
+                                  {need.map((k) => (
+                                    <DocChip
+                                      key={k}
+                                      h={s}
+                                      t={info(k)}
+                                      where={`${m.name} › ${s.name}`}
+                                      onEdit={
+                                        ro.on
+                                          ? undefined
+                                          : () => editDoc(p, m.id, s.id, k)
+                                      }
+                                    />
+                                  ))}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-[#8a87a6]">
+                                  No documents needed
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {sc.need > 0 && (
+                                <span className="flex items-center justify-end gap-2">
+                                  <span className="h-1.5 w-12 rounded-full bg-[#eef0f6]">
+                                    <span
+                                      className="block h-1.5 rounded-full"
+                                      style={{
+                                        width: `${sp}%`,
+                                        background: tone,
+                                      }}
+                                    />
+                                  </span>
+                                  <b
+                                    className="text-[13px]"
+                                    style={{ color: tone }}
+                                  >
+                                    {sc.done}/{sc.need}
+                                  </b>
+                                </span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -619,39 +648,78 @@ function ModuleForm({
   onCancel: () => void;
   onDelete?: () => void;
 }) {
+  const keys = docTypesOf(p);
+  const types = keys.map((k) => docInfo(k, p));
   const [f, setF] = useState({
     name: m?.name ?? "",
-    epic: m?.epic ?? "",
-    frontend: m?.frontend ?? "",
-    backend: m?.backend ?? "",
-    erd: m?.erd ?? "",
-    api: m?.api ?? "",
     description: m?.description ?? "",
     start: m?.start ?? "",
     due: m?.due ?? "",
     assignees: m?.assignees ?? [],
   });
+  const [needs, setNeeds] = useState<DocKey[]>(() =>
+    m ? moduleNeeds(keys, m) : keys,
+  );
   const [subs, setSubs] = useState<SubModule[]>(m?.subs ?? []);
+  // A sub-module's own pick; missing = same as the module.
+  const [subNeed, setSubNeed] = useState<Record<string, DocKey[]>>(() => {
+    const o: Record<string, DocKey[]> = {};
+    if (m)
+      for (const s of m.subs) {
+        const mine = subNeeds(keys, m, s);
+        const base = moduleNeeds(keys, m);
+        if (s.needs || mine.join() !== base.join()) o[s.id] = mine;
+      }
+    return o;
+  });
   const [openSub, setOpenSub] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const same = (a: DocKey[], b: DocKey[]) =>
+    a.length === b.length && a.every((k) => b.includes(k));
+  /** Drops old "not needed" marks on docs that are needed again. */
+  const clearNa = (docs: DocMetaMap | undefined, need: DocKey[]) => {
+    if (!docs) return undefined;
+    const o = { ...docs };
+    for (const k of need) if (o[k]?.status === "na") delete o[k];
+    return o;
+  };
+  /** "+1 added · 1 removed" for a sub-module that differs from its module. */
+  const diffOf = (id: string) => {
+    const own = subNeed[id];
+    if (!own) return "";
+    const add = own.filter((k) => !needs.includes(k)).length;
+    const drop = needs.filter((k) => !own.includes(k)).length;
+    return [add ? `+${add} added` : "", drop ? `${drop} removed` : ""]
+      .filter(Boolean)
+      .join(" · ");
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!f.name.trim()) return;
     setBusy(true);
     try {
+      const modDocs = clearNa(m?.docs, needs);
       await onSave({
         name: f.name.trim(),
-        epic: f.epic.trim(),
-        frontend: f.frontend.trim(),
-        backend: f.backend.trim(),
-        erd: f.erd.trim(),
-        api: f.api.trim(),
         description: f.description.trim(),
         start: f.start || null,
         due: f.due || null,
         assignees: f.assignees,
+        ...(same(needs, keys) ? {} : { needs }),
+        ...(modDocs ? { docs: modDocs } : {}),
         subs: subs
-          .map((s) => ({ ...s, name: s.name.trim() }))
+          .map((s) => {
+            const rest = { ...s, name: s.name.trim() };
+            delete rest.needs;
+            const own = subNeed[s.id];
+            const mine = own && !same(own, needs) ? own : null;
+            const docs = clearNa(s.docs, mine ?? needs);
+            return {
+              ...rest,
+              ...(mine ? { needs: mine } : {}),
+              ...(docs ? { docs } : {}),
+            };
+          })
           .filter(
             (s) =>
               s.name || s.epic || s.frontend || s.backend || s.erd || s.api,
@@ -681,33 +749,18 @@ function ModuleForm({
       </label>
       <fieldset>
         <legend className="text-sm font-semibold">
-          Documentation links{" "}
-          <span className="font-normal text-slate-400">
-            (status, owner and notes: tap a box on the Modules tab)
-          </span>
+          Documents this module needs
         </legend>
-        <div className="mt-1 grid gap-2 sm:grid-cols-2">
-          {(
-            [
-              ["epic", "EPIC documentation"],
-              ["erd", "ERD"],
-              ["frontend", "FE documentation"],
-              ["backend", "BE documentation"],
-              ["api", "API spec"],
-            ] as const
-          ).map(([k, l]) => (
-            <input
-              key={k}
-              aria-label={l}
-              type="text"
-              inputMode="url"
-              className={inp}
-              placeholder={`${l} link`}
-              value={f[k]}
-              onChange={(e) => setF({ ...f, [k]: e.target.value })}
-            />
-          ))}
-        </div>
+        <p className="mb-1.5 text-xs text-slate-500">
+          Tap to turn on or off. Sub-modules start with the same set. Add links
+          by tapping a box on the Modules tab. More types: ⚙ Doc types.
+        </p>
+        <NeedsChips
+          types={types}
+          value={needs}
+          onChange={setNeeds}
+          label="Documents this module needs"
+        />
       </fieldset>
       <label className="block text-sm font-semibold">
         Description
@@ -793,9 +846,11 @@ function ModuleForm({
                 <button
                   type="button"
                   onClick={() => setOpenSub(openSub === s.id ? null : s.id)}
-                  className="min-h-[34px] rounded-lg px-2 text-[11px] font-semibold text-slate-500 hover:bg-slate-100"
+                  aria-expanded={openSub === s.id}
+                  className={`min-h-[34px] whitespace-nowrap rounded-lg px-2 text-[11px] font-semibold hover:bg-slate-100 ${diffOf(s.id) ? "text-orange-700" : "text-slate-500"}`}
                 >
-                  Doc links {openSub === s.id ? "▴" : "▾"}
+                  {diffOf(s.id) || "Docs: same as module"}{" "}
+                  {openSub === s.id ? "▴" : "▾"}
                 </button>
                 <button
                   type="button"
@@ -807,26 +862,27 @@ function ModuleForm({
                 </button>
               </div>
               {openSub === s.id && (
-                <div className="mt-1 grid gap-1.5 pl-2 sm:grid-cols-3">
-                  {(
-                    [
-                      ["epic", "EPIC link"],
-                      ["erd", "ERD link"],
-                      ["frontend", "FE link"],
-                      ["backend", "BE link"],
-                      ["api", "API link"],
-                    ] as const
-                  ).map(([k, l]) => (
-                    <input
-                      key={k}
-                      aria-label={l}
-                      type="url"
-                      className="min-h-[36px] rounded-lg border border-slate-200 px-2 text-xs"
-                      placeholder={l}
-                      value={s[k] ?? ""}
-                      onChange={(e) => setSub(s.id, k, e.target.value)}
-                    />
-                  ))}
+                <div className="mt-1.5 space-y-1.5 pl-2">
+                  <NeedsChips
+                    types={types}
+                    value={subNeed[s.id] ?? needs}
+                    base={needs}
+                    onChange={(v) => setSubNeed({ ...subNeed, [s.id]: v })}
+                    label={`Documents ${s.name || "this sub-module"} needs`}
+                  />
+                  {subNeed[s.id] && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const o = { ...subNeed };
+                        delete o[s.id];
+                        setSubNeed(o);
+                      }}
+                      className="min-h-[32px] text-xs font-semibold text-pink-600 hover:underline"
+                    >
+                      Reset to same as module
+                    </button>
+                  )}
                 </div>
               )}
             </div>

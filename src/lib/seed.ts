@@ -327,6 +327,30 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
     ),
   ];
 
+  // Online Claim System tracks two doc types of its own and skips the API spec.
+  const ocs = projects.find((p) => p.id === OCS);
+  if (ocs) {
+    ocs.customDocs = [
+      { key: "c_flow", label: "FLOW", long: "Flowchart", color: "#0369a1" },
+      { key: "c_uat", label: "UAT", long: "UAT sign-off", color: "#be123c" },
+    ];
+    ocs.docTypes = ["epic", "erd", "frontend", "backend", "c_flow", "c_uat"];
+    const claim = ocs.modules.find((m) => m.name === "Claim");
+    if (claim) {
+      claim.needs = ["epic", "frontend", "backend", "c_flow", "c_uat"];
+      const [submit, approval] = claim.subs;
+      submit.docs = {
+        c_flow: { url: ex("ocs/flow-submit") },
+        c_uat: { status: "draft" },
+      };
+      // Approval needs the ERD too; it has no screens of its own to sign off.
+      approval.needs = ["epic", "erd", "backend", "c_flow"];
+      approval.docs = { c_flow: { status: "review" } };
+    }
+    const report = ocs.modules.find((m) => m.name === "Reporting");
+    if (report) report.needs = ["epic", "frontend", "backend"];
+  }
+
   const tok = (p: string) =>
     `${p}-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
   const Z = async (

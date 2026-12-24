@@ -204,8 +204,20 @@ export interface Task extends Base {
   pinned?: boolean;
 }
 
-/** Documents tracked for every module and sub-module. */
-export type DocKey = "epic" | "erd" | "frontend" | "backend" | "api";
+/** Ready-made document types. Their links live on the module itself. */
+export type BuiltinDocKey = "epic" | "erd" | "frontend" | "backend" | "api";
+/** A ready-made key, or the key of a project's own doc type. */
+export type DocKey = string;
+/** A document type you added to a project (Flowchart, UAT sign-off…). */
+export interface CustomDocType {
+  key: string;
+  /** Short label on the chips, e.g. "UAT". */
+  label: string;
+  /** Full name, e.g. "UAT sign-off". */
+  long: string;
+  /** Hex colour, e.g. "#be123c". */
+  color: string;
+}
 /** Set by hand. With no state, a doc with a link is done and one without is missing. */
 export type DocState = "done" | "draft" | "review" | "na";
 export interface DocMeta {
@@ -214,6 +226,8 @@ export interface DocMeta {
   owner?: string;
   due?: DateStr | null;
   note?: string;
+  /** Link of a custom doc type (ready-made types keep theirs on the module). */
+  url?: string;
   updatedAt?: string;
 }
 export type DocMetaMap = Partial<Record<DocKey, DocMeta>>;
@@ -226,6 +240,8 @@ export interface SubModule {
   erd?: string;
   api?: string;
   docs?: DocMetaMap;
+  /** Docs this sub-module needs. Unset = same as its module. */
+  needs?: DocKey[];
   description?: string;
 }
 export interface Module {
@@ -241,6 +257,8 @@ export interface Module {
   api?: string;
   /** Status, owner and note for each document. */
   docs?: DocMetaMap;
+  /** Docs this module needs. Unset = every doc type the project tracks. */
+  needs?: DocKey[];
   description?: string;
   start?: DateStr | null;
   due?: DateStr | null;
@@ -307,8 +325,10 @@ export interface Project extends Base {
   blocker: string;
   links: ProjectLink[];
   modules: Module[];
-  /** Documents tracked on this project. Unset = all of them. */
+  /** Documents tracked on this project, in column order. Unset = the ready-made ones. */
   docTypes?: DocKey[];
+  /** Doc types you added to this project. */
+  customDocs?: CustomDocType[];
   creds: Credential[];
   /** Project timeline. Older projects have none. */
   milestones?: Milestone[];

@@ -1,20 +1,37 @@
 import { safeUrl, today } from "./format";
-import type { DocKey, DocMeta, Module, Project, SubModule } from "./types";
-
-/** Every document type, in display order. */
-export const DOC_KEYS: DocKey[] = ["epic", "erd", "frontend", "backend", "api"];
-
-export const DOC_INFO: Record<
+import type {
+  BuiltinDocKey,
+  CustomDocType,
   DocKey,
-  {
-    label: string;
-    long: string;
-    sub: string;
-    c: string;
-    bg: string;
-    line: string;
-  }
-> = {
+  DocMeta,
+  Module,
+  Project,
+  SubModule,
+} from "./types";
+
+/** The ready-made document types, in display order. */
+export const DOC_KEYS: BuiltinDocKey[] = [
+  "epic",
+  "erd",
+  "frontend",
+  "backend",
+  "api",
+];
+export const isBuiltin = (k: DocKey): k is BuiltinDocKey =>
+  (DOC_KEYS as string[]).includes(k);
+
+export interface DocInfo {
+  key: DocKey;
+  label: string;
+  long: string;
+  sub: string;
+  c: string;
+  bg: string;
+  line: string;
+  custom?: boolean;
+}
+
+export const DOC_INFO: Record<BuiltinDocKey, Omit<DocInfo, "key">> = {
   epic: {
     label: "EPIC",
     long: "EPIC documentation",
@@ -57,21 +74,97 @@ export const DOC_INFO: Record<
   },
 };
 
+/** Colours you can pick for a doc type you add. */
+export const DOC_COLOURS = [
+  "#6d28d9",
+  "#0f766e",
+  "#1d4ed8",
+  "#a21caf",
+  "#c2410c",
+  "#0369a1",
+  "#475569",
+  "#be123c",
+  "#4d7c0f",
+];
+
+/** Mixes a hex colour with white: 0 = colour, 1 = white. */
+function tint(hex: string, t: number) {
+  const n = parseInt(hex.replace("#", "").padEnd(6, "0").slice(0, 6), 16);
+  const ch = (v: number) =>
+    Math.round(v + (255 - v) * t)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+}
+
+export const customInfo = (t: CustomDocType): DocInfo => ({
+  key: t.key,
+  label: t.label,
+  long: t.long,
+  sub: "Custom",
+  c: t.color,
+  bg: tint(t.color, 0.87),
+  line: tint(t.color, 0.55),
+  custom: true,
+});
+
+type DocTypesHolder = Pick<Project, "docTypes" | "customDocs">;
+
+/** Name and colours of a doc type on this project. */
+export function docInfo(k: DocKey, p?: DocTypesHolder): DocInfo {
+  if (isBuiltin(k)) return { key: k, ...DOC_INFO[k] };
+  const t = p?.customDocs?.find((x) => x.key === k);
+  return t
+    ? customInfo(t)
+    : customInfo({ key: k, label: k, long: k, color: "#475569" });
+}
+
+/** Every doc type the project could use: ready-made, then its own. */
+export const allTypesOf = (p: DocTypesHolder): DocKey[] => [
+  ...DOC_KEYS,
+  ...(p.customDocs ?? []).map((t) => t.key),
+];
+
 /** What a box shows. */
 export type DocStatus = "done" | "draft" | "review" | "missing" | "na";
 
 /** A module or a sub-module: both hold the same document fields. */
 export type DocHolder = Pick<
   Module,
-  "epic" | "frontend" | "backend" | "erd" | "api" | "docs"
+  "epic" | "frontend" | "backend" | "erd" | "api" | "docs" | "needs"
 >;
 
-export const docTypesOf = (p: Pick<Project, "docTypes">): DocKey[] =>
-  p.docTypes?.length
-    ? DOC_KEYS.filter((k) => p.docTypes!.includes(k))
-    : DOC_KEYS;
+/** Doc types the project tracks, in its column order. */
+export const docTypesOf = (p: DocTypesHolder): DocKey[] => {
+  if (!p.docTypes?.length) return [...DOC_KEYS];
+  const known = allTypesOf(p);
+  return p.docTypes.filter(
+    (k, i, a) => known.includes(k) && a.indexOf(k) === i,
+  );
+};
 
-export const docUrl = (h: DocHolder, k: DocKey) => (h[k] ?? "").trim();
+/** A doc marked "not needed" before per-module needs existed. */
+const oldNa = (h: DocHolder, k: DocKey) => h.docs?.[k]?.status === "na";
+
+/** Docs a module needs (its own boxes, and what its sub-modules start with). */
+export const moduleNeeds = (keys: DocKey[], m: DocHolder): DocKey[] =>
+  (m.needs ? keys.filter((k) => m.needs!.includes(k)) : keys).filter(
+    (k) => !oldNa(m, k),
+  );
+
+/** Docs a sub-module needs: its own pick, or the same as its module. */
+export const subNeeds = (
+  keys: DocKey[],
+  m: DocHolder,
+  s: DocHolder,
+): DocKey[] =>
+  (s.needs
+    ? keys.filter((k) => s.needs!.includes(k))
+    : moduleNeeds(keys, m)
+  ).filter((k) => !oldNa(s, k));
+
+export const docUrl = (h: DocHolder, k: DocKey) =>
+  ((isBuiltin(k) ? h[k] : h.docs?.[k]?.url) ?? "").trim();
 export const docLink = (h: DocHolder, k: DocKey) => {
   const u = docUrl(h, k);
   return u && safeUrl(u) ? safeUrl(u) : "";
@@ -111,11 +204,11 @@ export function addCount(c: DocCount, h: DocHolder, keys: DocKey[]) {
 export const pctOf = (c: DocCount) =>
   c.need ? Math.round((c.done / c.need) * 100) : 100;
 
-/** The module's own docs plus all its sub-modules'. */
+/** The module's own docs plus all its sub-modules', each by what it needs. */
 export const moduleCount = (m: Module, keys: DocKey[]) =>
   m.subs.reduce(
-    (c, s) => addCount(c, s, keys),
-    addCount(emptyCount(), m, keys),
+    (c, s) => addCount(c, s, subNeeds(keys, m, s)),
+    addCount(emptyCount(), m, moduleNeeds(keys, m)),
   );
 
 export const projectCount = (p: Project, keys = docTypesOf(p)) =>
@@ -132,6 +225,7 @@ function cleanMeta(m: DocMeta): DocMeta | null {
   if (m.owner) o.owner = m.owner;
   if (m.due) o.due = m.due;
   if (m.note?.trim()) o.note = m.note.trim();
+  if (m.url?.trim()) o.url = m.url.trim();
   if (!Object.keys(o).length) return null;
   o.updatedAt = new Date().toISOString();
   return o;
@@ -153,16 +247,18 @@ export function applyDoc<T extends DocHolder>(h: T, k: DocKey, e: DocEdit): T {
     e.status === "missing" || (e.status === "done" && url)
       ? undefined
       : e.status;
+  const keepUrl = e.status === "missing" ? "" : url;
   const meta = cleanMeta({
     status,
     owner: e.owner,
     due: e.due || null,
     note: e.note,
+    url: isBuiltin(k) ? "" : keepUrl,
   });
   const docs = { ...(h.docs ?? {}) };
   if (meta) docs[k] = meta;
   else delete docs[k];
-  return { ...h, [k]: e.status === "missing" ? "" : url, docs };
+  return isBuiltin(k) ? { ...h, [k]: keepUrl, docs } : { ...h, docs };
 }
 
 /** Saves one doc on a project: subId null = the module's own doc. */
