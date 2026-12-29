@@ -7,7 +7,7 @@
     },
     {
       "path": "/api/cron/task-reminders?kind=due",
-      "schedule": "0 0 * * *"
+      "schedule": "0 1 * * *"
     },
     {
       "path": "/api/cron/task-reminders?kind=over",
