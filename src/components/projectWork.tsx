@@ -1,15 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { detectPlatform, PLATFORM_STYLE } from "@/lib/links";
-import {
-  fmt,
-  onProject,
-  safeUrl,
-  shortName,
-  stripProto,
-  uid,
-} from "@/lib/format";
+import { detectPlatform } from "@/lib/links";
+import { onProject, safeUrl, shortName, stripProto, uid } from "@/lib/format";
 import {
   PLINK_GROUPS,
   type Module,
@@ -89,32 +82,6 @@ const inp =
   "w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-base focus:border-pink-400 focus:outline-none focus:ring-2 focus:ring-pink-100 sm:text-sm";
 const sel =
   "min-h-[40px] rounded-xl border border-[#e7e1ee] bg-white px-3 text-sm";
-function Pills<T extends string>({
-  value,
-  onChange,
-  items,
-}: {
-  value: T;
-  onChange: (v: T) => void;
-  items: [T, string, number?][];
-}) {
-  return (
-    <div role="group" className="flex flex-wrap gap-2">
-      {items.map(([k, l, n]) => (
-        <button
-          key={k}
-          type="button"
-          aria-pressed={value === k}
-          onClick={() => onChange(k)}
-          className={`min-h-[38px] rounded-full px-3.5 text-[13px] ${value === k ? "bg-pink-600 font-semibold text-white" : "border border-[#e7e1ee] bg-white hover:bg-pink-50"}`}
-        >
-          {l}
-          {n !== undefined && <span className="ml-1 opacity-70">({n})</span>}
-        </button>
-      ))}
-    </div>
-  );
-}
 const Search = ({
   value,
   onChange,
@@ -1097,77 +1064,99 @@ const DOC_GROUPS = [
   "Meeting Notes",
   "Guides & SOP",
 ];
-const GROUP_BG = [
-  "bg-pink-50",
-  "bg-violet-50",
-  "bg-sky-50",
-  "bg-amber-50",
-  "bg-green-50",
-  "bg-slate-50",
-];
 const platOf = (l: ProjectLink) => detectPlatform(l.url) || "Website";
 
-const ago = (s?: string) => {
-  if (!s) return "—";
-  const d = Math.round((Date.now() - new Date(s).getTime()) / 864e5);
-  return d <= 0
-    ? "Today"
-    : d === 1
-      ? "Yesterday"
-      : d < 30
-        ? `${d} days ago`
-        : fmt(s.slice(0, 10));
+/* ------------------------------ resources ------------------------------ */
+const RI = {
+  code: "M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14",
+  layers: "M12 3 3 8l9 5 9-5zM3 13l9 5 9-5",
+  pen: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4M14 20h6",
+  book: "M4 5a2 2 0 0 1 2-2h5v17H6a2 2 0 0 0-2 2zM20 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2z",
+  server: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+  chat: "M4 5h16v11H8l-4 4z",
+  link: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1",
+  db: "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+  palette:
+    "M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.5 0-1.2-1-1.5-1-2.5S13.3 15 14.5 15H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01",
+  file: "M6 3h9l4 4v14H6zM9 12h6M9 16h6M9 8h3",
+  lock: "M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3M12 15v2",
+  key: "M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 11h9M18 11v3M21 11v3",
 };
+
+/** Icon and colours of a whole group, from its name. */
+function groupLook(g: string): { d: string; cls: string } {
+  const t = g.toLowerCase();
+  if (/code|repo|resource|git|source/.test(t))
+    return { d: RI.code, cls: "text-pink-600" };
+  if (/plan|require|epic|scope|canvas/.test(t))
+    return { d: RI.layers, cls: "text-violet-600" };
+  if (/design|spec|technical|figma|ui/.test(t))
+    return { d: RI.pen, cls: "text-pink-600" };
+  if (/doc|guide|sop|manual/.test(t))
+    return { d: RI.book, cls: "text-pink-600" };
+  if (/env|deploy|server|staging|live/.test(t))
+    return { d: RI.server, cls: "text-sky-600" };
+  if (/comm|meeting|chat|discord/.test(t))
+    return { d: RI.chat, cls: "text-indigo-600" };
+  return { d: RI.link, cls: "text-slate-600" };
+}
+
+/** Icon and colours of one link, from where it points and its name. */
+function linkLook(l: ProjectLink): { d: string; cls: string } {
+  const pl = platOf(l);
+  const t = `${l.name} ${l.notes}`.toLowerCase();
+  if (/\berd\b|database|schema/.test(t))
+    return { d: RI.db, cls: "bg-violet-50 text-violet-600" };
+  if (pl === "GitLab")
+    return { d: RI.code, cls: "bg-orange-50 text-orange-600" };
+  if (pl === "GitHub")
+    return { d: RI.code, cls: "bg-slate-100 text-slate-700" };
+  if (pl === "Figma") return { d: RI.palette, cls: "bg-pink-50 text-pink-600" };
+  if (pl === "Postman")
+    return { d: RI.server, cls: "bg-orange-50 text-orange-600" };
+  if (pl === "Discord")
+    return { d: RI.chat, cls: "bg-indigo-50 text-indigo-600" };
+  if (/doc|guide|setup|readme/.test(t) || pl === "Docmost")
+    return { d: RI.book, cls: "bg-pink-50 text-pink-600" };
+  if (pl === "Google Drive" || pl === "OpenProject")
+    return { d: RI.file, cls: "bg-violet-50 text-violet-600" };
+  return { d: RI.file, cls: "bg-slate-100 text-slate-600" };
+}
+
+/**
+ * Project resources: every link grouped into cards by category, each with an
+ * Open button. Interns see the same page, read-only, without hidden links.
+ */
 export function DocsTab({
   p,
   save,
+  onCreds,
 }: {
   p: Project;
   save: (d: Partial<Project>) => Promise<void>;
+  /** Opens the Credentials tab (mentor only). */
+  onCreds?: () => void;
 }) {
   const ro = useRo();
   const { db } = useData();
   const { openModal, closeModal, toast, confirm } = useUi();
   const people = usePeople(p);
   const [q, setQ] = useState("");
-  const [g, setG] = useState("all");
-  const [src, setSrc] = useState("");
-  const [sort, setSort] = useState<"upd" | "name">("upd");
-  const groups = [...new Set(p.links.map((l) => l.group))];
+  // Your categories first in their usual order, then any others.
+  const groups = [...new Set(p.links.map((l) => l.group))].sort(
+    (a, b) =>
+      (PLINK_GROUPS.indexOf(a) + 1 || 99) -
+        (PLINK_GROUPS.indexOf(b) + 1 || 99) || a.localeCompare(b),
+  );
   const ql = q.trim().toLowerCase();
-  const nameOf = (id?: string) =>
-    id ? (people.find((x) => x.id === id)?.name ?? "—") : "—";
-  const list = p.links
-    .filter(
-      (l) =>
-        (g === "all" || l.group === g) &&
-        (!src || platOf(l) === src) &&
-        (!ql ||
-          `${l.name} ${l.notes} ${l.group} ${l.url}`
-            .toLowerCase()
-            .includes(ql)),
-    )
-    .sort((a, b) =>
-      sort === "name"
-        ? a.name.localeCompare(b.name)
-        : (b.updatedAt ?? b.addedAt ?? "").localeCompare(
-            a.updatedAt ?? a.addedAt ?? "",
-          ),
-    );
-  const sources = [...new Set(p.links.map(platOf))];
-  const recent = [...p.links]
-    .filter((l) => l.updatedAt || l.addedAt)
-    .sort((a, b) =>
-      (b.updatedAt ?? b.addedAt ?? "").localeCompare(
-        a.updatedAt ?? a.addedAt ?? "",
-      ),
-    )
-    .slice(0, 4);
+  const matches = (l: ProjectLink) =>
+    !ql ||
+    `${l.name} ${l.notes} ${l.group} ${l.url}`.toLowerCase().includes(ql);
 
-  const open = (l?: ProjectLink, newGroup?: boolean) =>
+  const open = (l?: ProjectLink, newGroup?: boolean, group?: string) =>
     openModal(
       <LinkForm
-        l={l}
+        l={l ?? (group ? ({ group } as ProjectLink) : undefined)}
         p={p}
         people={people}
         groups={groups}
@@ -1186,7 +1175,7 @@ export function DocsTab({
                   return;
                 await save({ links: p.links.filter((x) => x.id !== l.id) });
                 closeModal();
-                toast("Link deleted");
+                toast("Resource deleted");
               }
             : undefined
         }
@@ -1200,10 +1189,10 @@ export function DocsTab({
               : [...p.links, { id: uid(), ...d, addedAt: now, updatedAt: now }],
           });
           closeModal();
-          toast(l ? "Saved" : "Link added");
+          toast(l ? "Saved" : "Resource added");
         }}
       />,
-      { title: l ? "Edit Link" : "Add Link", wide: true },
+      { title: l ? "Edit resource" : "Add resource", wide: true },
     );
   const copy = async (u: string) => {
     try {
@@ -1213,250 +1202,215 @@ export function DocsTab({
       toast("Couldn't copy");
     }
   };
+  const hiddenCount = p.links.filter((l) => l.forInterns === false).length;
+  const shown = groups
+    .map((g) => ({
+      g,
+      list: p.links.filter((l) => l.group === g && matches(l)),
+    }))
+    .filter((x) => x.list.length);
+  const iconBtn =
+    "flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-[#1e1b3a]";
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-      <section className={`${card} space-y-3 p-4`}>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="min-w-[240px] flex-1">
-            <h2 className="text-xl font-semibold">Documentation</h2>
-            <p className="text-[13px] text-slate-500">
-              Links to every document for {p.name}: Docmost, Google Drive, Figma
-              and GitLab. Documents stay where they are.
-            </p>
-          </div>
-          <Search value={q} onChange={setQ} ph="Search documentation…" />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-pink-50 text-pink-600">
+          <Svg d={RI.file} className="h-7 w-7" />
+        </span>
+        <div className="min-w-[220px] flex-1">
+          <h2 className="text-[26px] font-bold leading-tight text-[#1e1b3a]">
+            Project Resources
+          </h2>
+          <p className="text-sm text-slate-600">
+            All important project links, documents and references for {p.name}{" "}
+            in one place.
+          </p>
         </div>
-        {groups.length > 0 && (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            {groups.slice(0, 6).map((x, k) => (
-              <button
-                key={x}
-                type="button"
-                onClick={() => setG(g === x ? "all" : x)}
-                className={`rounded-xl p-3 text-left ${GROUP_BG[k % GROUP_BG.length]} ${g === x ? "ring-2 ring-pink-400" : ""}`}
-              >
-                <span className="block truncate text-[13px] font-semibold">
-                  {x}
-                </span>
-                <b className="text-xl">
-                  {p.links.filter((l) => l.group === x).length}
-                </b>
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Pills
-            value={g}
-            onChange={setG}
-            items={[
-              ["all", "All", p.links.length],
-              ...groups.map((x) => [x, x] as [string, string]),
-            ]}
-          />
-          <span className="flex-1" />
-          <select
-            aria-label="Source"
-            value={src}
-            onChange={(e) => setSrc(e.target.value)}
-            className={sel}
-          >
-            <option value="">Source: All</option>
-            {sources.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <select
-            aria-label="Sort"
-            value={sort}
-            onChange={(e) => setSort(e.target.value as typeof sort)}
-            className={sel}
-          >
-            <option value="upd">Sort: Last updated</option>
-            <option value="name">Sort: Name</option>
-          </select>
+        <div className="min-w-[220px]">
+          <Search value={q} onChange={setQ} ph="Search resource…" />
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead>
-              <tr className="bg-[#fdf2f8] text-left text-xs font-semibold text-[#4b4769]">
-                <th className="px-3 py-2.5">Document</th>
-                <th className="px-3 py-2.5">Category</th>
-                <th className="px-3 py-2.5">Source</th>
-                <th className="px-3 py-2.5">Owner</th>
-                <th className="px-3 py-2.5">Last Updated</th>
-                <th className="px-3 py-2.5">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((l) => {
-                const pl = platOf(l);
-                const ps = PLATFORM_STYLE[pl] ?? PLATFORM_STYLE.Website;
-                const m = l.moduleId
-                  ? p.modules.find((x) => x.id === l.moduleId)
-                  : undefined;
-                return (
-                  <tr key={l.id} className="border-t border-[#f3eff6]">
-                    <td className="min-w-[220px] max-w-[300px] px-3 py-2.5">
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg text-xs font-bold ${ps.cls}`}
-                        >
-                          {ps.short}
-                        </span>
-                        <div className="min-w-0">
-                          <a
-                            href={safeUrl(l.url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-semibold hover:underline"
-                          >
-                            {l.name} ↗
-                          </a>
-                          <span className="block truncate text-xs text-slate-500">
-                            {l.notes || stripProto(l.url)}
-                            {m ? ` · ${m.name}` : ""}
-                            {l.forInterns === false
-                              ? " · Hidden from interns"
-                              : ""}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span className="whitespace-nowrap rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-medium">
-                        {l.group}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-[13px]">{pl}</td>
-                    <td className="px-3 py-2.5 text-[13px]">
-                      {nameOf(l.owner)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-[13px] text-slate-600">
-                      {ago(l.updatedAt ?? l.addedAt)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
-                      <a
-                        href={safeUrl(l.url)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Open ${l.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"
-                      >
-                        <Svg d={D.ext} className="h-4 w-4" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => copy(l.url)}
-                        aria-label={`Copy ${l.name}`}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"
-                      >
-                        <Svg d={D.copy} className="h-4 w-4" />
-                      </button>
-                      {!ro.on && (
-                        <button
-                          type="button"
-                          onClick={() => open(l)}
-                          aria-label={`Edit ${l.name}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"
-                        >
-                          ✎
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {!list.length && (
-            <p className="p-6 text-center text-sm text-slate-500">
-              {p.links.length
-                ? "No links match."
-                : "No documentation links yet. Add one with + Add Link."}
-            </p>
-          )}
-        </div>
-      </section>
-      <aside className="space-y-4">
         {!ro.on && (
-          <section className={`${card} p-4`}>
-            <h3 className="mb-2 font-semibold">Documentation Actions</h3>
-            <button
-              type="button"
-              onClick={() => open()}
-              className="mb-2 flex min-h-[44px] w-full items-center justify-center rounded-xl bg-pink-600 text-sm font-semibold text-white hover:bg-pink-700"
-            >
-              + Add Link
-            </button>
+          <>
             <button
               type="button"
               onClick={() => open(undefined, true)}
-              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-pink-200 text-sm font-semibold text-pink-700 hover:bg-pink-50"
+              className="flex min-h-[46px] items-center gap-2 rounded-xl border border-pink-200 bg-white px-4 text-sm font-semibold text-pink-700 hover:bg-pink-50"
             >
               <Svg d={D.folder} className="h-4 w-4" />
-              Create Category
+              New category
             </button>
-          </section>
+            <button
+              type="button"
+              onClick={() => open()}
+              className="flex min-h-[46px] items-center gap-2 rounded-xl bg-pink-600 px-5 text-sm font-semibold text-white hover:bg-pink-700"
+            >
+              + Add Resource
+            </button>
+          </>
         )}
-        <section className={`${card} p-4`}>
-          <h3 className="mb-2 font-semibold">Links by Source</h3>
-          {sources.length ? (
-            <ul className="space-y-1.5">
-              {sources.map((x) => {
-                const ps = PLATFORM_STYLE[x] ?? PLATFORM_STYLE.Website;
-                return (
-                  <li key={x}>
+      </div>
+
+      {!p.links.length ? (
+        <p className={`${card} p-8 text-center text-sm text-slate-500`}>
+          No resources yet.
+          {!ro.on && " Add the repos, Figma, ERD and docs with + Add Resource."}
+        </p>
+      ) : !shown.length ? (
+        <p className={`${card} p-8 text-center text-sm text-slate-500`}>
+          Nothing matches “{q}”.
+        </p>
+      ) : (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          {shown.map(({ g, list }) => {
+            const gl = groupLook(g);
+            return (
+              <section key={g} className={`${card} p-4`}>
+                <div className="mb-3 flex items-center gap-2.5">
+                  <Svg d={gl.d} className={`h-6 w-6 ${gl.cls}`} />
+                  <h3 className="flex-1 text-lg font-bold text-[#1e1b3a]">
+                    {g}
+                  </h3>
+                  <span className="text-xs text-slate-400">{list.length}</span>
+                  {!ro.on && (
                     <button
                       type="button"
-                      onClick={() => setSrc(src === x ? "" : x)}
-                      className={`flex w-full items-center gap-2.5 rounded-lg p-1 text-left text-sm hover:bg-slate-50 ${src === x ? "bg-pink-50" : ""}`}
+                      onClick={() => open(undefined, false, g)}
+                      aria-label={`Add to ${g}`}
+                      className={iconBtn + " text-lg"}
                     >
-                      <span
-                        className={`flex h-7 w-7 items-center justify-center rounded-md text-[10px] font-bold ${ps.cls}`}
-                      >
-                        {ps.short}
-                      </span>
-                      <span className="flex-1">{x}</span>
-                      <b>{p.links.filter((l) => platOf(l) === x).length}</b>
+                      +
                     </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-sm text-slate-500">No links yet.</p>
-          )}
+                  )}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {list.map((l) => {
+                    const lk = linkLook(l);
+                    const m = l.moduleId
+                      ? p.modules.find((x) => x.id === l.moduleId)
+                      : undefined;
+                    return (
+                      <div
+                        key={l.id}
+                        className="group relative flex min-h-[92px] items-center gap-3 rounded-xl border border-[#efe9f3] bg-white p-3 pb-5 hover:border-pink-200 hover:shadow-[0_2px_12px_rgba(219,39,119,0.06)]"
+                      >
+                        <span
+                          className={`flex h-11 w-11 flex-none items-center justify-center rounded-xl ${lk.cls}`}
+                        >
+                          <Svg d={lk.d} className="h-6 w-6" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <b className="line-clamp-2 break-words text-[14.5px] leading-snug text-[#1e1b3a]">
+                            {l.name}
+                          </b>
+                          <span
+                            className={`mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-slate-600 ${l.notes ? "break-words" : "break-all"}`}
+                          >
+                            {l.notes || stripProto(l.url)}
+                            {m ? ` · ${m.name}` : ""}
+                          </span>
+                          {!ro.on && l.forInterns === false && (
+                            <span className="mt-0.5 inline-block text-[11px] font-semibold text-slate-400">
+                              🔒 Hidden from interns
+                            </span>
+                          )}
+                        </div>
+                        <a
+                          href={safeUrl(l.url)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open ${l.name}`}
+                          className="flex min-h-[36px] flex-none items-center gap-1.5 rounded-lg border border-pink-300 px-3 text-[13px] font-semibold text-pink-600 hover:bg-pink-50"
+                        >
+                          <Svg d={D.ext} className="h-3.5 w-3.5" />
+                          Open
+                        </a>
+                        <span className="absolute bottom-1 right-1.5 flex opacity-100 transition sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => copy(l.url)}
+                            aria-label={`Copy ${l.name} link`}
+                            title="Copy link"
+                            className={iconBtn}
+                          >
+                            <Svg d={D.copy} className="h-3.5 w-3.5" />
+                          </button>
+                          {!ro.on && (
+                            <button
+                              type="button"
+                              onClick={() => open(l)}
+                              aria-label={`Edit ${l.name}`}
+                              title="Edit"
+                              className={iconBtn}
+                            >
+                              ✎
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {!ql && (
+        <section className="rounded-2xl border border-pink-200 bg-pink-50/60 p-4">
+          <div className="mb-3 flex items-start gap-3">
+            <Svg d={RI.lock} className="mt-0.5 h-7 w-7 text-pink-600" />
+            <div>
+              <h3 className="text-lg font-bold text-[#1e1b3a]">
+                Restricted Resources
+              </h3>
+              <p className="text-sm text-slate-600">
+                Access-controlled resources (PIC / authorised members only).
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-pink-100 bg-white p-3">
+            <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-pink-50 text-pink-600">
+              <Svg d={RI.key} className="h-6 w-6" />
+            </span>
+            <div className="min-w-[180px] flex-1">
+              <b className="block text-[14.5px] text-[#1e1b3a]">
+                Client Credentials
+              </b>
+              <span className="text-[12.5px] text-slate-600">
+                Access details for client, zone and integration.
+              </span>
+            </div>
+            {!ro.on && onCreds ? (
+              <button
+                type="button"
+                onClick={onCreds}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-pink-50 px-4 text-[13px] font-semibold text-pink-700 hover:bg-pink-100"
+              >
+                <Svg d={RI.lock} className="h-4 w-4" />
+                Open Credentials →
+              </button>
+            ) : (
+              <span className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-pink-50 px-4 text-[13px] font-semibold text-pink-700">
+                <Svg d={RI.lock} className="h-4 w-4" />
+                Restricted
+              </span>
+            )}
+          </div>
         </section>
-        <section className={`${card} p-4`}>
-          <h3 className="mb-2 font-semibold">Recent Updates</h3>
-          {recent.length ? (
-            <ul className="space-y-2">
-              {recent.map((l) => (
-                <li key={l.id} className="text-sm">
-                  <b className="block truncate">{l.name}</b>
-                  <span className="text-xs text-slate-500">
-                    {l.updatedAt && l.updatedAt !== l.addedAt
-                      ? "Updated"
-                      : "Added"}{" "}
-                    {ago(l.updatedAt ?? l.addedAt).toLowerCase()}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-slate-500">Changes show here.</p>
-          )}
-          <p className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-500">
-            {p.links.filter((l) => l.forInterns !== false).length} of{" "}
-            {p.links.length} links visible to interns.{" "}
-            {db.interns.filter((i) => onProject(i, p.id)).length
-              ? ""
-              : "No interns on this project yet."}
-          </p>
-        </section>
-      </aside>
+      )}
+
+      {!ro.on && (
+        <p className="px-1 text-xs text-slate-500">
+          {p.links.length - hiddenCount} of {p.links.length} resources visible
+          to interns
+          {db.interns.filter((i) => onProject(i, p.id)).length
+            ? "."
+            : " (no interns on this project yet)."}{" "}
+          Hide one in its ✎ Edit.
+        </p>
+      )}
     </div>
   );
 }

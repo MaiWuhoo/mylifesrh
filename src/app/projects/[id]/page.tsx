@@ -161,7 +161,9 @@ export default function ProjectDetailPage() {
       {/* {tab === "deploy" && <DeploymentTab p={p} save={save} />} */}
       {tab === "team" && <TeamTab p={p} save={save} />}
 
-      {tab === "docs" && <DocsTab p={p} save={save} />}
+      {tab === "docs" && (
+        <DocsTab p={p} save={save} onCreds={() => goTab("creds")} />
+      )}
       {tab === "modules" && <ModulesTab p={p} save={save} />}
       {tab === "tasks" && <TasksTab p={p} />}
       {tab === "creds" && <CredSection p={p} save={save} />}
