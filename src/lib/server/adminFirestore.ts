@@ -18,9 +18,47 @@ type FsValue = {
   mapValue?: { fields?: Record<string, FsValue> };
 };
 
+/**
+ * Reads FIREBASE_PRIVATE_KEY however it was pasted into Vercel: with or without the quotes
+ * around it, with real line breaks or "\n", all on one line, the whole key JSON file,
+ * or base64. Returns a clean PEM key, or null.
+ */
+export function cleanPrivateKey(raw?: string): string | null {
+  let k = (raw ?? "").trim();
+  if (!k) return null;
+  // the whole service-account JSON pasted in
+  if (k.startsWith("{")) {
+    try {
+      k = String((JSON.parse(k) as { private_key?: string }).private_key ?? "");
+    } catch {
+      /* not JSON after all */
+    }
+  }
+  // quotes around it, sometimes twice
+  for (let i = 0; i < 2; i++)
+    if (/^(["'])[\s\S]*\1$/.test(k)) k = k.slice(1, -1).trim();
+  k = k.replace(/\\r/g, "").replace(/\\n/g, "\n").replace(/\r/g, "");
+  // base64 of the whole key
+  if (!k.includes("-----BEGIN") && /^[A-Za-z0-9+/=\s]+$/.test(k)) {
+    const d = Buffer.from(k, "base64").toString("utf8");
+    if (d.includes("-----BEGIN")) k = d.trim();
+  }
+  const m = k.match(
+    /-----BEGIN ([A-Z ]*PRIVATE KEY)-----([\s\S]*?)-----END \1-----/,
+  );
+  if (!m) return null;
+  // rebuild the PEM: body without spaces, 64 characters a line
+  const body = m[2].replace(/[^A-Za-z0-9+/=]/g, "");
+  const lines = body.match(/.{1,64}/g) ?? [];
+  return `-----BEGIN ${m[1]}-----\n${lines.join("\n")}\n-----END ${m[1]}-----\n`;
+}
+
 export function adminEnv() {
-  const email = process.env.FIREBASE_CLIENT_EMAIL;
-  const key = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  const email = process.env.FIREBASE_CLIENT_EMAIL?.trim().replace(
+    /^["']|["']$/g,
+    "",
+  );
+  const key = cleanPrivateKey(process.env.FIREBASE_PRIVATE_KEY);
   const pid = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   return email && key && pid ? { email, key, pid } : null;
 }
@@ -48,9 +86,15 @@ async function token() {
       exp: now + 3600,
     }),
   );
-  const sig = b64(
-    createSign("RSA-SHA256").update(`${head}.${claim}`).sign(env.key),
-  );
+  let signed: Buffer;
+  try {
+    signed = createSign("RSA-SHA256").update(`${head}.${claim}`).sign(env.key);
+  } catch {
+    throw new Error(
+      "FIREBASE_PRIVATE_KEY can't be read. Copy private_key from the service account JSON again, from -----BEGIN PRIVATE KEY----- to -----END PRIVATE KEY-----.",
+    );
+  }
+  const sig = b64(signed);
   const r = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
