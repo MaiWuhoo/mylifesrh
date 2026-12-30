@@ -1,5 +1,5 @@
 import "server-only";
-import { createSign } from "node:crypto";
+import { createPrivateKey, createSign } from "node:crypto";
 
 /**
  * Firestore as the app's service account (for the Monday job, which runs with no one signed in).
@@ -26,7 +26,7 @@ type FsValue = {
 export function cleanPrivateKey(raw?: string): string | null {
   let k = (raw ?? "").trim();
   if (!k) return null;
-  // the whole service-account JSON pasted in
+  // the whole service-account JSON, or just its "private_key": "…" line
   if (k.startsWith("{")) {
     try {
       k = String((JSON.parse(k) as { private_key?: string }).private_key ?? "");
@@ -34,30 +34,63 @@ export function cleanPrivateKey(raw?: string): string | null {
       /* not JSON after all */
     }
   }
+  const line = k.match(/"private_key"\s*:\s*"([^"]+)"/);
+  if (line) k = line[1];
   // quotes around it, sometimes twice
   for (let i = 0; i < 2; i++)
     if (/^(["'])[\s\S]*\1$/.test(k)) k = k.slice(1, -1).trim();
-  k = k.replace(/\\r/g, "").replace(/\\n/g, "\n").replace(/\r/g, "");
+  k = k
+    .replace(/\\r/g, "")
+    .replace(/\\n/g, "\n")
+    .replace(/\r/g, "")
+    // long dashes some apps put in place of "-----"
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, "-");
   // base64 of the whole key
-  if (!k.includes("-----BEGIN") && /^[A-Za-z0-9+/=\s]+$/.test(k)) {
+  if (!/BEGIN/i.test(k) && /^[A-Za-z0-9+/=\s]+$/.test(k)) {
     const d = Buffer.from(k, "base64").toString("utf8");
     if (d.includes("-----BEGIN")) k = d.trim();
   }
   const m = k.match(
-    /-----BEGIN ([A-Z ]*PRIVATE KEY)-----([\s\S]*?)-----END \1-----/,
+    /-+\s*BEGIN ((?:[A-Z]+ )*PRIVATE KEY)\s*-+([\s\S]*?)-+\s*END (?:[A-Z]+ )*PRIVATE KEY\s*-*/i,
   );
-  if (!m) return null;
-  // rebuild the PEM: body without spaces, 64 characters a line
-  const body = m[2].replace(/[^A-Za-z0-9+/=]/g, "");
-  const lines = body.match(/.{1,64}/g) ?? [];
-  return `-----BEGIN ${m[1]}-----\n${lines.join("\n")}\n-----END ${m[1]}-----\n`;
+  // without the BEGIN/END lines: take the key body as it is
+  const body = (
+    m ? m[2] : k.replace(/-*\s*(BEGIN|END) (?:[A-Z]+ )*PRIVATE KEY\s*-*/gi, "")
+  ).replace(/[^A-Za-z0-9+/=]/g, "");
+  if (body.length < 800) return null;
+  const lines = (body.match(/.{1,64}/g) ?? []).join("\n");
+  const labels = [
+    ...new Set([
+      m?.[1].toUpperCase() ?? "PRIVATE KEY",
+      "PRIVATE KEY",
+      "RSA PRIVATE KEY",
+    ]),
+  ];
+  for (const label of labels) {
+    const pem = `-----BEGIN ${label}-----\n${lines}\n-----END ${label}-----\n`;
+    try {
+      createPrivateKey(pem);
+      return pem;
+    } catch {
+      /* try the next label */
+    }
+  }
+  return null;
+}
+
+/** client_email, when the whole service-account JSON was pasted as the key. */
+function emailFromKeyJson(raw?: string) {
+  const m = (raw ?? "").match(/"client_email"\s*:\s*"([^"]+)"/);
+  return m?.[1];
 }
 
 export function adminEnv() {
-  const email = process.env.FIREBASE_CLIENT_EMAIL?.trim().replace(
-    /^["']|["']$/g,
-    "",
-  );
+  const email = (
+    emailFromKeyJson(process.env.FIREBASE_PRIVATE_KEY) ??
+    process.env.FIREBASE_CLIENT_EMAIL
+  )
+    ?.trim()
+    .replace(/^["']|["']$/g, "");
   const key = cleanPrivateKey(process.env.FIREBASE_PRIVATE_KEY);
   const pid = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
   return email && key && pid ? { email, key, pid } : null;
@@ -66,14 +99,29 @@ export function adminEnv() {
 /** What's missing or unreadable in the service-account settings (names only, never values). */
 export function adminProblems(): string[] {
   const out: string[] = [];
-  if (!process.env.FIREBASE_CLIENT_EMAIL?.trim())
+  if (
+    !process.env.FIREBASE_CLIENT_EMAIL?.trim() &&
+    !emailFromKeyJson(process.env.FIREBASE_PRIVATE_KEY)
+  )
     out.push("FIREBASE_CLIENT_EMAIL is empty");
   const raw = process.env.FIREBASE_PRIVATE_KEY;
   if (!raw?.trim()) out.push("FIREBASE_PRIVATE_KEY is empty");
-  else if (!cleanPrivateKey(raw))
-    out.push(
-      `FIREBASE_PRIVATE_KEY has no "-----BEGIN PRIVATE KEY-----" … "-----END PRIVATE KEY-----" (it is ${raw.trim().length} characters long; a real key is about 1700)`,
-    );
+  else if (!cleanPrivateKey(raw)) {
+    const t = raw.trim();
+    // only the shape of the value, never the key itself
+    const shape = [
+      `${t.length} characters`,
+      /BEGIN/i.test(t) ? "has BEGIN" : "no BEGIN",
+      /END/i.test(t) ? "has END" : "no END",
+      /\\n/.test(t) ? "has \\n text" : "",
+      t.includes("\n") ? "has line breaks" : "",
+      /^["']/.test(t) ? "starts with a quote" : "",
+      `starts with "${t.slice(0, 5).replace(/[A-Za-z0-9+/=]/g, "x")}"`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    out.push(`FIREBASE_PRIVATE_KEY can't be read as a key (${shape})`);
+  }
   if (!process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim())
     out.push("NEXT_PUBLIC_FIREBASE_PROJECT_ID is empty");
   return out;
@@ -119,7 +167,28 @@ async function token() {
       assertion: `${head}.${claim}.${sig}`,
     }),
   });
-  if (!r.ok) throw new Error(`Google sign-in failed (${r.status})`);
+  if (!r.ok) {
+    // Google says why (e.g. invalid_grant: Invalid JWT Signature); no secrets in it
+    const why = await r.text().catch(() => "");
+    let msg = why.slice(0, 300);
+    try {
+      const j = JSON.parse(why) as {
+        error?: string;
+        error_description?: string;
+      };
+      msg = [j.error, j.error_description].filter(Boolean).join(": ");
+    } catch {
+      /* not JSON */
+    }
+    const hint = /signature/i.test(msg)
+      ? " The private key does not belong to FIREBASE_CLIENT_EMAIL, or that key was deleted. Generate a new key and copy BOTH client_email and private_key from the same JSON file."
+      : /account not found|invalid_client|iss/i.test(msg)
+        ? " FIREBASE_CLIENT_EMAIL is wrong. Copy client_email from the service account JSON."
+        : "";
+    throw new Error(
+      `Google sign-in failed (${r.status})${msg ? `: ${msg}` : ""}.${hint} Signed in as ${env.email}.`,
+    );
+  }
   const j = (await r.json()) as { access_token: string; expires_in: number };
   cached = { token: j.access_token, until: Date.now() + j.expires_in * 1000 };
   return j.access_token;
