@@ -127,6 +127,20 @@ export function adminProblems(): string[] {
   return out;
 }
 
+/** A Firestore error with Google's reason in it (no data or secrets). */
+async function fsError(r: Response, what: string) {
+  let why = "";
+  try {
+    const j = (await r.json()) as { error?: { message?: string } };
+    why = j.error?.message ?? "";
+  } catch {
+    /* no body */
+  }
+  return new Error(
+    `Firestore ${r.status} ${what}${why ? `: ${why.slice(0, 300)}` : ""}`,
+  );
+}
+
 let cached: { token: string; until: number } | null = null;
 const b64 = (s: string | Buffer) =>
   Buffer.from(s)
@@ -247,7 +261,7 @@ export async function listDocs<T>(path: string): Promise<T[]> {
         cache: "no-store",
       },
     );
-    if (!r.ok) throw new Error(`Firestore ${r.status} on ${path}`);
+    if (!r.ok) throw await fsError(r, `on ${path}`);
     const j = (await r.json()) as {
       documents?: { name: string; fields?: Record<string, FsValue> }[];
       nextPageToken?: string;
@@ -267,13 +281,13 @@ export async function listDocs<T>(path: string): Promise<T[]> {
 /** Ids of the users that have data (the `users/{uid}` documents may not exist themselves). */
 export async function listUserIds(): Promise<string[]> {
   const r = await fetch(
-    `${base()}/users?pageSize=300&showMissing=true&mask.fieldPaths=__none__`,
+    `${base()}/users?pageSize=300&showMissing=true&mask.fieldPaths=nofields`,
     {
       headers: { Authorization: `Bearer ${await token()}` },
       cache: "no-store",
     },
   );
-  if (!r.ok) throw new Error(`Firestore ${r.status} on users`);
+  if (!r.ok) throw await fsError(r, `on users`);
   const j = (await r.json()) as { documents?: { name: string }[] };
   return (j.documents ?? []).map((d) => d.name.split("/").pop()!);
 }
@@ -288,7 +302,7 @@ export async function addDoc(path: string, data: Record<string, unknown>) {
     },
     body: JSON.stringify({ fields: value(data).mapValue!.fields }),
   });
-  if (!r.ok) throw new Error(`Firestore ${r.status} writing ${path}`);
+  if (!r.ok) throw await fsError(r, `writing ${path}`);
   const j = (await r.json()) as { name: string };
   return j.name.split("/").pop()!;
 }
@@ -309,5 +323,5 @@ export async function patchDoc(path: string, data: Record<string, unknown>) {
       body: JSON.stringify({ fields: value(data).mapValue!.fields }),
     },
   );
-  if (!r.ok) throw new Error(`Firestore ${r.status} updating ${path}`);
+  if (!r.ok) throw await fsError(r, `updating ${path}`);
 }
