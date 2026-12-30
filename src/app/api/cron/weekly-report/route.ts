@@ -3,6 +3,7 @@ process.env.TZ = process.env.REPORT_TZ || "Asia/Kuala_Lumpur";
 
 import {
   adminEnv,
+  adminProblems,
   addDoc,
   listDocs,
   listUserIds,
@@ -29,14 +30,17 @@ export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`)
     return Response.json({ error: "Not allowed" }, { status: 401 });
-  if (!adminEnv())
+  if (!adminEnv()) {
+    const problems = adminProblems();
+    console.error(
+      `[weekly-report] service account not usable:`,
+      problems.join("; "),
+    );
     return Response.json(
-      {
-        error:
-          "Service account is not set up. Add FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY (see REPORTS-SETUP.md).",
-      },
+      { error: "Service account is not set up.", problems },
       { status: 501 },
     );
+  }
 
   const url = new URL(req.url);
   const asked = url.searchParams.get("meeting");
@@ -47,8 +51,10 @@ export async function GET(req: Request) {
       : new Date().getDay() === 1
         ? t0
         : null;
-  if (!meeting)
+  if (!meeting) {
+    console.log(`[weekly-report] ${t0}: not Monday, nothing sent`);
     return Response.json({ ok: true, skipped: "Not Monday", today: t0 });
+  }
 
   const origin = process.env.APP_URL?.replace(/\/$/, "") || url.origin;
   const allowed = (process.env.NEXT_PUBLIC_ALLOWED_EMAILS ?? "")
@@ -110,5 +116,6 @@ export async function GET(req: Request) {
       results[uid] = `error: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
+  console.log(`[weekly-report] meeting ${meeting}`, JSON.stringify(results));
   return Response.json({ ok: true, meeting, results });
 }

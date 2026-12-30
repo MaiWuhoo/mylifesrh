@@ -3,6 +3,7 @@ process.env.TZ = process.env.REPORT_TZ || "Asia/Kuala_Lumpur";
 
 import {
   adminEnv,
+  adminProblems,
   listDocs,
   listUserIds,
   patchDoc,
@@ -32,21 +33,26 @@ export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`)
     return Response.json({ error: "Not allowed" }, { status: 401 });
-  if (!adminEnv())
+  if (!adminEnv()) {
+    const problems = adminProblems();
+    console.error(
+      `[task-reminders] service account not usable:`,
+      problems.join("; "),
+    );
     return Response.json(
-      {
-        error:
-          "Service account is not set up. Add FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY (see REPORTS-SETUP.md).",
-      },
+      { error: "Service account is not set up.", problems },
       { status: 501 },
     );
+  }
   const url = new URL(req.url);
   const dry = url.searchParams.get("dry") === "1";
-  if (!dry && !mailEnv())
+  if (!dry && !mailEnv()) {
+    console.error("[task-reminders] SMTP_USER or SMTP_PASS is empty");
     return Response.json(
       { error: "Email is not set up (SMTP_USER and SMTP_PASS)." },
       { status: 501 },
     );
+  }
   // ?kind=due or ?kind=over sends only that email (each has its own time in vercel.json)
   const only = url.searchParams.get("kind");
   const asked = url.searchParams.get("date");
@@ -151,6 +157,11 @@ export async function GET(req: Request) {
       log.push(`error: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // shows in Vercel → Logs, so you can see who got an email
+  console.log(
+    `[task-reminders] ${t0} kind=${only ?? "all"}${dry ? " (dry run)" : ""}`,
+    JSON.stringify(results),
+  );
   return Response.json({
     ok: true,
     date: t0,

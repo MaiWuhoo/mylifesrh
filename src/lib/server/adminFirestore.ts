@@ -63,6 +63,22 @@ export function adminEnv() {
   return email && key && pid ? { email, key, pid } : null;
 }
 
+/** What's missing or unreadable in the service-account settings (names only, never values). */
+export function adminProblems(): string[] {
+  const out: string[] = [];
+  if (!process.env.FIREBASE_CLIENT_EMAIL?.trim())
+    out.push("FIREBASE_CLIENT_EMAIL is empty");
+  const raw = process.env.FIREBASE_PRIVATE_KEY;
+  if (!raw?.trim()) out.push("FIREBASE_PRIVATE_KEY is empty");
+  else if (!cleanPrivateKey(raw))
+    out.push(
+      `FIREBASE_PRIVATE_KEY has no "-----BEGIN PRIVATE KEY-----" … "-----END PRIVATE KEY-----" (it is ${raw.trim().length} characters long; a real key is about 1700)`,
+    );
+  if (!process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim())
+    out.push("NEXT_PUBLIC_FIREBASE_PROJECT_ID is empty");
+  return out;
+}
+
 let cached: { token: string; until: number } | null = null;
 const b64 = (s: string | Buffer) =>
   Buffer.from(s)
