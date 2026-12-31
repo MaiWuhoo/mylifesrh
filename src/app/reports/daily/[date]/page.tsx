@@ -580,8 +580,17 @@ function EditView({
   save: (d: Partial<DailyStandup>) => Promise<void>;
   onReport: () => void;
 }) {
-  const { db } = useData();
+  const { db, patch } = useData();
   const [shut, setShut] = useState<string[]>([]);
+  /** For a return made before returns were recorded, or done by hand. */
+  const setReturned = (taskId: string, on: boolean) => {
+    const t = db.tasks.find((x) => x.id === taskId);
+    if (!t) return;
+    return patch("tasks", taskId, {
+      returnedAt: on ? s.prev : null,
+      ...(on ? { sentBack: Math.max(1, t.sentBack ?? 0) } : {}),
+    });
+  };
   const addLine = (who: string, kind: "plan" | "block", text: string) =>
     text.trim() &&
     save({ lines: [...s.lines, { id: uid(), who, kind, text: text.trim() }] });
@@ -683,6 +692,28 @@ function EditView({
                                         : undefined
                                   }
                                 />
+                              )}
+                            {i.taskId &&
+                              [
+                                "partial",
+                                "not",
+                                "ongoing",
+                                "returned",
+                              ].includes(i.state) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReturned(
+                                      i.taskId!,
+                                      i.state !== "returned",
+                                    )
+                                  }
+                                  className="mt-1 min-h-[28px] rounded-md px-1 text-[11.5px] font-semibold text-amber-700 hover:bg-amber-50"
+                                >
+                                  {i.state === "returned"
+                                    ? "Undo: not sent back"
+                                    : "↩ This was sent back for changes"}
+                                </button>
                               )}
                           </div>
                         </div>

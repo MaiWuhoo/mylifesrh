@@ -16,7 +16,7 @@ import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
 import { useVault } from "@/components/providers/VaultProvider";
 import { SecretCell, VaultBar } from "@/components/secrets";
-import { FormActions } from "@/components/tasks";
+
 import {
   Badge,
   Btn,
@@ -29,6 +29,7 @@ import {
 import { uid, onProject } from "@/lib/format";
 import { C } from "@/lib/styles";
 import { ENVS, type Credential, type Project } from "@/lib/types";
+import { FormActions } from "@/components/tasks";
 
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
