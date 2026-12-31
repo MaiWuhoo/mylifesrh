@@ -1123,6 +1123,54 @@ function linkLook(l: ProjectLink): { d: string; cls: string } {
   return { d: RI.file, cls: "bg-slate-100 text-slate-600" };
 }
 
+/** Icons a site usually has, best quality first. */
+function iconsOf(url: string): string[] {
+  try {
+    const u = new URL(safeUrl(url));
+    if (u.protocol !== "https:" && u.protocol !== "http:") return [];
+    return [`${u.origin}/apple-touch-icon.png`, `${u.origin}/favicon.ico`];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The site's own icon (GitLab, Figma, Docmost…), loaded from that site the
+ * way a browser tab does. Falls back to a plain icon when it has none.
+ */
+function SiteIcon({ l }: { l: ProjectLink }) {
+  const tries = iconsOf(l.url);
+  const [at, setAt] = useState(0);
+  const lk = linkLook(l);
+  if (at >= tries.length)
+    return (
+      <span
+        className={`flex h-11 w-11 flex-none items-center justify-center rounded-xl ${lk.cls}`}
+      >
+        <Svg d={lk.d} className="h-6 w-6" />
+      </span>
+    );
+  return (
+    <span className="flex h-11 w-11 flex-none items-center justify-center overflow-hidden rounded-xl border border-[#efe9f3] bg-white">
+      {/* eslint-disable-next-line @next/next/no-img-element -- icon from another site */}
+      <img
+        src={tries[at]}
+        alt=""
+        width={28}
+        height={28}
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        className="h-7 w-7 object-contain"
+        onError={() => setAt(at + 1)}
+        onLoad={(e) => {
+          // a 1×1 placeholder some sites send instead of a 404
+          if (e.currentTarget.naturalWidth < 8) setAt(at + 1);
+        }}
+      />
+    </span>
+  );
+}
+
 /**
  * Project resources: every link grouped into cards by category, each with an
  * Open button. Interns see the same page, read-only, without hidden links.
@@ -1285,7 +1333,6 @@ export function DocsTab({
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {list.map((l) => {
-                    const lk = linkLook(l);
                     const m = l.moduleId
                       ? p.modules.find((x) => x.id === l.moduleId)
                       : undefined;
@@ -1294,11 +1341,7 @@ export function DocsTab({
                         key={l.id}
                         className="group relative flex min-h-[92px] items-center gap-3 rounded-xl border border-[#efe9f3] bg-white p-3 pb-5 hover:border-pink-200 hover:shadow-[0_2px_12px_rgba(219,39,119,0.06)]"
                       >
-                        <span
-                          className={`flex h-11 w-11 flex-none items-center justify-center rounded-xl ${lk.cls}`}
-                        >
-                          <Svg d={lk.d} className="h-6 w-6" />
-                        </span>
+                        <SiteIcon key={l.url} l={l} />
                         <div className="min-w-0 flex-1">
                           <b className="line-clamp-2 break-words text-[14.5px] leading-snug text-[#1e1b3a]">
                             {l.name}
