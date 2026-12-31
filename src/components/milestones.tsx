@@ -1,6 +1,5 @@
 "use client";
 
-import { TimelineSync } from "./integrations";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useData } from "@/components/providers/DataProvider";
@@ -526,7 +525,6 @@ export function MilestoneSection({ p }: { p: Project }) {
           </select>
         )}
         <span className="flex-1" />
-        {!ro.on && <TimelineSync p={p} />}
         {!ro.on && group && (
           <button
             type="button"

@@ -347,6 +347,28 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
       approval.needs = ["epic", "erd", "backend", "c_flow"];
       approval.docs = { c_flow: { status: "review" } };
     }
+    // the backend doc has a checklist: done when both parts are written
+    ocs.docChecks = {
+      backend: [
+        {
+          id: "i_overview",
+          label: "BE Overview",
+          hint: "Purpose, components and main responsibilities",
+        },
+        {
+          id: "i_flow",
+          label: "BE Flow",
+          hint: "Process flow, function flow and data flow",
+        },
+      ],
+    };
+    for (const m of ocs.modules)
+      m.subs.forEach((sub, n) => {
+        const ticks =
+          n === 0 ? ["i_overview", "i_flow"] : n === 1 ? ["i_overview"] : [];
+        if (ticks.length)
+          sub.docs = { ...(sub.docs ?? {}), backend: { checks: ticks } };
+      });
     const report = ocs.modules.find((m) => m.name === "Reporting");
     if (report) report.needs = ["epic", "frontend", "backend"];
   }
@@ -621,7 +643,6 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
   const db: Db = {
     reports: [],
     standups: [],
-    hooks: [],
     projects,
     clients,
     onboarding,

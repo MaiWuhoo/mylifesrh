@@ -170,8 +170,39 @@ export const docLink = (h: DocHolder, k: DocKey) => {
   return u && safeUrl(u) ? safeUrl(u) : "";
 };
 
-export function docStatus(h: DocHolder, k: DocKey): DocStatus {
+type ChecksHolder = Pick<Project, "docChecks">;
+
+/** The checklist set for a doc type on this project (empty = none). */
+export const checksOf = (p: ChecksHolder | undefined, k: DocKey) =>
+  p?.docChecks?.[k] ?? [];
+
+/** How many checklist items are ticked on this module or sub-module. */
+export function checkProgress(h: DocHolder, k: DocKey, p?: ChecksHolder) {
+  const items = checksOf(p, k);
+  const ticked = new Set(h.docs?.[k]?.checks ?? []);
+  return {
+    done: items.filter((i) => ticked.has(i.id)).length,
+    total: items.length,
+  };
+}
+
+/**
+ * With a checklist: done when every item is ticked, being written when some are
+ * (or there's a link). Without: the status you set, or done once it has a link.
+ */
+export function docStatus(
+  h: DocHolder,
+  k: DocKey,
+  p?: ChecksHolder,
+): DocStatus {
   const s = h.docs?.[k]?.status;
+  const cp = checkProgress(h, k, p);
+  if (cp.total) {
+    if (s === "na") return "na";
+    if (cp.done === cp.total) return "done";
+    if (s === "review") return "review";
+    return cp.done || docUrl(h, k) ? "draft" : "missing";
+  }
   if (s) return s;
   return docUrl(h, k) ? "done" : "missing";
 }
@@ -193,9 +224,14 @@ export const emptyCount = (): DocCount => ({
   na: 0,
   need: 0,
 });
-export function addCount(c: DocCount, h: DocHolder, keys: DocKey[]) {
+export function addCount(
+  c: DocCount,
+  h: DocHolder,
+  keys: DocKey[],
+  p?: ChecksHolder,
+) {
   for (const k of keys) {
-    const s = docStatus(h, k);
+    const s = docStatus(h, k, p);
     c[s]++;
     if (s !== "na") c.need++;
   }
@@ -205,15 +241,15 @@ export const pctOf = (c: DocCount) =>
   c.need ? Math.round((c.done / c.need) * 100) : 100;
 
 /** The module's own docs plus all its sub-modules', each by what it needs. */
-export const moduleCount = (m: Module, keys: DocKey[]) =>
+export const moduleCount = (m: Module, keys: DocKey[], p?: ChecksHolder) =>
   m.subs.reduce(
-    (c, s) => addCount(c, s, subNeeds(keys, m, s)),
-    addCount(emptyCount(), m, moduleNeeds(keys, m)),
+    (c, s) => addCount(c, s, subNeeds(keys, m, s), p),
+    addCount(emptyCount(), m, moduleNeeds(keys, m), p),
   );
 
 export const projectCount = (p: Project, keys = docTypesOf(p)) =>
   p.modules.reduce((c, m) => {
-    const x = moduleCount(m, keys);
+    const x = moduleCount(m, keys, p);
     (Object.keys(c) as (keyof DocCount)[]).forEach((k) => (c[k] += x[k]));
     return c;
   }, emptyCount());
@@ -226,6 +262,7 @@ function cleanMeta(m: DocMeta): DocMeta | null {
   if (m.due) o.due = m.due;
   if (m.note?.trim()) o.note = m.note.trim();
   if (m.url?.trim()) o.url = m.url.trim();
+  if (m.checks?.length) o.checks = m.checks;
   if (!Object.keys(o).length) return null;
   o.updatedAt = new Date().toISOString();
   return o;
@@ -237,6 +274,8 @@ export interface DocEdit {
   owner: string;
   due: string;
   note: string;
+  /** Ticked checklist items, when the doc type has a checklist. */
+  checks?: string[];
 }
 
 /** Writes one doc's link and status into a module or sub-module. */
@@ -254,6 +293,7 @@ export function applyDoc<T extends DocHolder>(h: T, k: DocKey, e: DocEdit): T {
     due: e.due || null,
     note: e.note,
     url: isBuiltin(k) ? "" : keepUrl,
+    checks: e.checks,
   });
   const docs = { ...(h.docs ?? {}) };
   if (meta) docs[k] = meta;

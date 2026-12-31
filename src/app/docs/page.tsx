@@ -142,7 +142,7 @@ export default function DocsTrackerPage() {
     .sort((a, b) => a.name.localeCompare(b.name));
   const inView = projects.filter((p) => !pick || p.id === pick);
   const allMods = inView.flatMap((p) =>
-    p.modules.map((m) => ({ p, m, c: moduleCount(m, docTypesOf(p)) })),
+    p.modules.map((m) => ({ p, m, c: moduleCount(m, docTypesOf(p), p) })),
   );
 
   const total = inView.reduce((c, p) => sum(c, projectCount(p)), emptyCount());
@@ -157,7 +157,7 @@ export default function DocsTrackerPage() {
     p.modules.filter(
       (m) =>
         matches(m) &&
-        (!missingOnly || moduleCount(m, docTypesOf(p)).missing > 0),
+        (!missingOnly || moduleCount(m, docTypesOf(p), p).missing > 0),
     );
 
   const exportCsv = () => {
@@ -173,7 +173,7 @@ export default function DocsTrackerPage() {
               m.name,
               r.h === m ? "(module)" : r.name,
               docInfo(k, p).long,
-              docStatus(r.h, k),
+              docStatus(r.h, k, p),
               docLink(r.h, k),
             ]);
     downloadText(`docs-tracker-${today()}.csv`, toCsv(rows));
@@ -184,12 +184,12 @@ export default function DocsTrackerPage() {
     p.modules.flatMap((m) =>
       rowsOf(p, m).flatMap((r) =>
         r.need
-          .filter((k) => docStatus(r.h, k) !== "done")
+          .filter((k) => docStatus(r.h, k, p) !== "done")
           .filter(
             () =>
               !needle || `${m.name} ${r.name}`.toLowerCase().includes(needle),
           )
-          .map((k) => ({ p, m, r, k, s: docStatus(r.h, k) })),
+          .map((k) => ({ p, m, r, k, s: docStatus(r.h, k, p) })),
       ),
     ),
   );
@@ -414,12 +414,12 @@ export default function DocsTrackerPage() {
               </div>
 
               {mods.map((m) => {
-                const c = moduleCount(m, keys);
+                const c = moduleCount(m, keys, p);
                 const on = open.includes(m.id);
                 const rows = rowsOf(p, m).filter(
                   (r) =>
                     (!missingOnly ||
-                      r.need.some((k) => docStatus(r.h, k) === "missing")) &&
+                      r.need.some((k) => docStatus(r.h, k, p) === "missing")) &&
                     (!needle ||
                       m.name.toLowerCase().includes(needle) ||
                       r.name.toLowerCase().includes(needle)),
@@ -484,7 +484,7 @@ export default function DocsTrackerPage() {
                     {on && (
                       <div className="border-t border-[#f4eef6]">
                         {rows.map((r) => {
-                          const rc = addCount(emptyCount(), r.h, r.need);
+                          const rc = addCount(emptyCount(), r.h, r.need, p);
                           const isMod = r.h === m;
                           return (
                             <div
@@ -513,6 +513,7 @@ export default function DocsTrackerPage() {
                                       key={k}
                                       h={r.h}
                                       t={docInfo(k, p)}
+                                      p={p}
                                       where={
                                         isMod ? m.name : `${m.name} › ${r.name}`
                                       }
@@ -577,7 +578,7 @@ export default function DocsTrackerPage() {
                     (x, m) =>
                       rowsOf(p, m).reduce(
                         (y, r) =>
-                          r.need.includes(k) ? addCount(y, r.h, [k]) : y,
+                          r.need.includes(k) ? addCount(y, r.h, [k], p) : y,
                         x,
                       ),
                     emptyCount(),
@@ -682,7 +683,7 @@ export default function DocsTrackerPage() {
               const d = daysTo(m.due!);
               const missing = rowsOf(p, m).flatMap((r) =>
                 r.need
-                  .filter((k) => docStatus(r.h, k) === "missing")
+                  .filter((k) => docStatus(r.h, k, p) === "missing")
                   .map((k) => ({ r, k })),
               );
               return (

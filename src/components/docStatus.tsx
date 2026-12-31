@@ -1,8 +1,16 @@
 "use client";
 
-import { useState, type CSSProperties, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from "react";
 import {
   allTypesOf,
+  checkProgress,
+  checksOf,
   customInfo,
   DOC_COLOURS,
   docInfo,
@@ -20,7 +28,7 @@ import {
   type DocStatus,
 } from "@/lib/docs";
 import { uid } from "@/lib/format";
-import type { CustomDocType, DocKey, Project } from "@/lib/types";
+import type { CustomDocType, DocCheckItem, DocKey, Project } from "@/lib/types";
 import { useUi } from "./providers/UiProvider";
 import { useTaskActions } from "./tasks";
 
@@ -108,6 +116,7 @@ export function DocChip({
   where,
   onEdit,
   wide,
+  p,
 }: {
   h: DocHolder;
   t: DocInfo;
@@ -115,8 +124,14 @@ export function DocChip({
   where: string;
   onEdit?: () => void;
   wide?: boolean;
+  /** The project, for doc types with a checklist. */
+  p?: Pick<Project, "docChecks">;
 }) {
   const k = t.key;
+  if (checksOf(p, k).length)
+    return (
+      <CheckChip h={h} t={t} where={where} onEdit={onEdit} wide={wide} p={p!} />
+    );
   const s = docStatus(h, k);
   const link = docLink(h, k);
   const label = t.label;
@@ -180,6 +195,176 @@ export function DocChip({
     </button>
   );
 }
+
+/**
+ * A doc type with a checklist: "🗎 BE 2/2 ▾". Opens a small panel with each item
+ * ticked or not and the document link. On the Modules tab it also has ✎ Edit.
+ */
+function CheckChip({
+  h,
+  t,
+  where,
+  onEdit,
+  wide,
+  p,
+}: {
+  h: DocHolder;
+  t: DocInfo;
+  where: string;
+  onEdit?: () => void;
+  wide?: boolean;
+  p: Pick<Project, "docChecks">;
+}) {
+  const k = t.key;
+  const [open, setOpen] = useState(false);
+  // fixed position, so tables and cards that clip overflow don't cut it off
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const box = useRef<HTMLSpanElement>(null);
+  const toggle = () => {
+    const r = box.current?.getBoundingClientRect();
+    if (r)
+      setPos({
+        top: r.bottom + 6,
+        left: Math.max(8, Math.min(r.left, window.innerWidth - 348)),
+      });
+    setOpen(!open);
+  };
+  const s = docStatus(h, k, p);
+  const cp = checkProgress(h, k, p);
+  const items = checksOf(p, k);
+  const ticked = new Set(h.docs?.[k]?.checks ?? []);
+  const link = docLink(h, k);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // a scroll right as it opens (e.g. the tap scrolled the chip into view) doesn't count
+    const opened = Date.now();
+    const shut = () => Date.now() - opened > 300 && setOpen(false);
+    document.addEventListener("mousedown", off);
+    document.addEventListener("keydown", esc);
+    window.addEventListener("scroll", shut, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      document.removeEventListener("mousedown", off);
+      document.removeEventListener("keydown", esc);
+      window.removeEventListener("scroll", shut, true);
+      window.removeEventListener("resize", shut);
+    };
+  }, [open]);
+  const all = cp.done === cp.total;
+  return (
+    <span ref={box} className="relative inline-flex">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`${t.label} for ${where}: ${cp.done} of ${cp.total} done. Show checklist`}
+        onClick={toggle}
+        className={`inline-flex min-h-[34px] items-center justify-center gap-1 rounded-[9px] text-[12px] font-bold hover:shadow-sm ${wide ? "w-[96px]" : "px-2.5"}`}
+        style={chipStyle(t, s)}
+      >
+        <DocIcon />
+        {t.label} {cp.done}/{cp.total}
+        <span aria-hidden="true" className="text-[10px] opacity-70">
+          ▾
+        </span>
+      </button>
+      {open && (
+        <span
+          role="dialog"
+          aria-label={`${t.long} checklist`}
+          style={{ top: pos.top, left: pos.left }}
+          className="fixed z-50 block w-[min(340px,92vw)] rounded-2xl border border-pink-200 bg-white p-3 text-left shadow-[0_12px_32px_rgba(30,27,58,0.16)]"
+        >
+          <span className="flex items-center gap-2 border-b border-slate-100 pb-2">
+            <span aria-hidden="true" style={{ color: t.c }}>
+              &lt;/&gt;
+            </span>
+            <b className="flex-1 text-[13.5px] text-[#1e1b3a]">{t.long}</b>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[12px] font-bold ${all ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}
+            >
+              {cp.done}/{cp.total} {all ? "Ready" : "done"}
+            </span>
+          </span>
+          <span className="block max-h-[260px] overflow-auto py-1">
+            {items.map((it) => {
+              const on = ticked.has(it.id);
+              return (
+                <span key={it.id} className="flex items-start gap-2.5 py-1.5">
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 flex h-6 w-6 flex-none items-center justify-center rounded-full text-[12px] font-bold ${on ? "bg-green-600 text-white" : "border-2 border-slate-300 text-transparent"}`}
+                  >
+                    ✓
+                  </span>
+                  <span className="min-w-0">
+                    <b className="block text-[13px] text-[#1e1b3a]">
+                      {it.label}
+                      <span className="sr-only">
+                        {on ? " (done)" : " (not yet)"}
+                      </span>
+                    </b>
+                    {it.hint && (
+                      <span className="block text-[12px] leading-snug text-slate-500">
+                        {it.hint}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              );
+            })}
+          </span>
+          <span className="flex gap-2 border-t border-slate-100 pt-2">
+            {link ? (
+              <a
+                href={link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-pink-300 text-[13px] font-semibold text-pink-600 hover:bg-pink-50"
+              >
+                <Ext /> Open Documentation ↗
+              </a>
+            ) : (
+              <span className="flex min-h-[40px] flex-1 items-center justify-center text-[12px] text-slate-400">
+                No link yet
+              </span>
+            )}
+            {onEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onEdit();
+                }}
+                className="flex min-h-[40px] items-center gap-1 rounded-xl border border-[#e7e1ee] px-3 text-[13px] font-semibold hover:bg-slate-50"
+              >
+                <Pen /> Edit
+              </button>
+            )}
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+const DocIcon = () => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    className="h-3.5 w-3.5"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2.2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M6 3h9l4 4v14H6zM9 12h6M9 16h6" />
+  </svg>
+);
 
 /* ---------------------------------- ring ---------------------------------- */
 export function Ring({ pct, size = 44 }: { pct: number; size?: number }) {
@@ -325,10 +510,13 @@ export function DocEditor({
   onSave,
   onTask,
   onCancel,
+  items = [],
 }: {
   h: DocHolder;
   t: DocInfo;
   where: string;
+  /** The doc type's checklist on this project, if it has one. */
+  items?: DocCheckItem[];
   onSave: (e: DocEdit) => Promise<void>;
   onTask?: (e: DocEdit) => void;
   onCancel: () => void;
@@ -341,14 +529,19 @@ export function DocEditor({
     owner: meta?.owner ?? "",
     due: meta?.due ?? "",
     note: meta?.note ?? "",
+    checks: (meta?.checks ?? []).filter((c) => items.some((i) => i.id === c)),
   });
   const [busy, setBusy] = useState(false);
   const info = t;
+  const hasList = items.length > 0;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await onSave(f);
+      // with a checklist the ticks decide; just keep the link
+      await onSave(
+        hasList ? { ...f, status: f.url.trim() ? "done" : "draft" } : f,
+      );
     } finally {
       setBusy(false);
     }
@@ -371,7 +564,50 @@ export function DocEditor({
         </span>
         <span className="min-w-0 text-sm text-[#6b6889]">{where}</span>
       </div>
-      <fieldset>
+      {hasList && (
+        <fieldset>
+          <legend className="text-xs font-semibold text-[#4b4769]">
+            Checklist · {f.checks?.length ?? 0}/{items.length}{" "}
+            <span className="font-normal text-slate-400">
+              · done when every item is ticked
+            </span>
+          </legend>
+          <div className="mt-1 space-y-1.5">
+            {items.map((it) => {
+              const on = !!f.checks?.includes(it.id);
+              return (
+                <label
+                  key={it.id}
+                  className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border px-3 py-2 ${on ? "border-green-200 bg-green-50/60" : "border-[#efe7f1]"}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={() =>
+                      setF({
+                        ...f,
+                        checks: on
+                          ? (f.checks ?? []).filter((x) => x !== it.id)
+                          : [...(f.checks ?? []), it.id],
+                      })
+                    }
+                    className="mt-0.5 h-[18px] w-[18px] accent-green-600"
+                  />
+                  <span className="min-w-0">
+                    <b className="block text-[13.5px]">{it.label}</b>
+                    {it.hint && (
+                      <span className="block text-xs text-slate-500">
+                        {it.hint}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+      <fieldset hidden={hasList}>
         <legend className="text-xs font-semibold text-[#4b4769]">Status</legend>
         <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           {(["missing", "draft", "review", "done"] as DocStatus[]).map((s) => (
@@ -415,7 +651,7 @@ export function DocEditor({
           }}
         />
       </label>
-      {f.status === "missing" && f.url.trim() && (
+      {!hasList && f.status === "missing" && f.url.trim() && (
         <p className="text-xs text-amber-700">
           Saving as Missing removes this link.
         </p>
@@ -565,7 +801,9 @@ export function DocTypesForm({
   onCancel,
 }: {
   p: Project;
-  onSave: (d: Pick<Project, "docTypes" | "customDocs">) => Promise<void>;
+  onSave: (
+    d: Pick<Project, "docTypes" | "customDocs" | "docChecks">,
+  ) => Promise<void>;
   onCancel: () => void;
 }) {
   const { confirm } = useUi();
@@ -578,6 +816,12 @@ export function DocTypesForm({
   ]);
   const [on, setOn] = useState<DocKey[]>(active);
   const [editing, setEditing] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Partial<Record<DocKey, DocCheckItem[]>>>(
+    p.docChecks ?? {},
+  );
+  const [listOpen, setListOpen] = useState<string | null>(null);
+  const setItems = (k: DocKey, list: DocCheckItem[]) =>
+    setChecks({ ...checks, [k]: list });
   const [draft, setDraft] = useState({ long: "", label: "", color: "#c2410c" });
   const [busy, setBusy] = useState(false);
   const holder = { customDocs: custom };
@@ -624,9 +868,22 @@ export function DocTypesForm({
         if (!on.length) return;
         setBusy(true);
         try {
+          // drop empty items and empty lists
+          const docChecks: Partial<Record<DocKey, DocCheckItem[]>> = {};
+          for (const [k, list] of Object.entries(checks)) {
+            const clean = (list ?? [])
+              .map((i) => ({
+                id: i.id,
+                label: i.label.trim(),
+                ...(i.hint?.trim() ? { hint: i.hint.trim() } : {}),
+              }))
+              .filter((i) => i.label);
+            if (clean.length && order.includes(k)) docChecks[k] = clean;
+          }
           await onSave({
             docTypes: order.filter((k) => on.includes(k)),
             customDocs: custom,
+            docChecks,
           });
         } finally {
           setBusy(false);
@@ -691,6 +948,19 @@ export function DocTypesForm({
                       : "Off for this project"}
                   </span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setListOpen(listOpen === k ? null : k)}
+                  aria-expanded={listOpen === k}
+                  aria-label={`Checklist for ${t.long}`}
+                  title="Checklist: things this doc must cover"
+                  className={`flex h-8 min-w-8 items-center justify-center gap-1 rounded-lg px-1.5 text-[12px] font-semibold hover:bg-slate-100 ${(checks[k]?.length ?? 0) ? "text-green-700" : "text-slate-400"}`}
+                >
+                  ☑
+                  {(checks[k]?.length ?? 0) > 0 && (
+                    <span>{checks[k]!.length}</span>
+                  )}
+                </button>
                 {c && (
                   <>
                     <button
@@ -740,6 +1010,78 @@ export function DocTypesForm({
                       )
                     }
                   />
+                </div>
+              )}
+              {listOpen === k && (
+                <div className="mt-1.5 space-y-1.5 border-t border-slate-100 pt-2">
+                  <p className="text-[11.5px] text-slate-500">
+                    Checklist for {t.long}: tick these on each module. The doc
+                    counts as done when all are ticked. You can still add a
+                    link.
+                  </p>
+                  {(checks[k] ?? []).map((it, n) => (
+                    <div key={it.id} className="flex items-start gap-1.5">
+                      <div className="grid min-w-0 flex-1 gap-1 sm:grid-cols-[0.9fr_1.4fr]">
+                        <input
+                          aria-label={`Item ${n + 1} name`}
+                          className={inp + " !mt-0 !min-h-[36px]"}
+                          value={it.label}
+                          placeholder="e.g. BE Flow"
+                          onChange={(e) =>
+                            setItems(
+                              k,
+                              (checks[k] ?? []).map((x) =>
+                                x.id === it.id
+                                  ? { ...x, label: e.target.value }
+                                  : x,
+                              ),
+                            )
+                          }
+                        />
+                        <input
+                          aria-label={`Item ${n + 1} description`}
+                          className={inp + " !mt-0 !min-h-[36px]"}
+                          value={it.hint ?? ""}
+                          placeholder="e.g. Process flow, function flow and data flow"
+                          onChange={(e) =>
+                            setItems(
+                              k,
+                              (checks[k] ?? []).map((x) =>
+                                x.id === it.id
+                                  ? { ...x, hint: e.target.value }
+                                  : x,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className={iconBtn + " hover:!text-red-600"}
+                        aria-label={`Remove item ${n + 1}`}
+                        onClick={() =>
+                          setItems(
+                            k,
+                            (checks[k] ?? []).filter((x) => x.id !== it.id),
+                          )
+                        }
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setItems(k, [
+                        ...(checks[k] ?? []),
+                        { id: "i_" + uid().slice(0, 8), label: "", hint: "" },
+                      ])
+                    }
+                    className="min-h-[34px] rounded-lg px-2 text-[12.5px] font-semibold text-pink-700 hover:bg-pink-50"
+                  >
+                    + Add item
+                  </button>
                 </div>
               )}
             </li>
@@ -874,6 +1216,7 @@ export function useDocEditor(
         h={h}
         t={t}
         where={where}
+        items={checksOf(p, k)}
         onCancel={closeModal}
         onSave={async (e) => {
           await save(p, { modules: projectWithDoc(p, modId, subId, k, e) });

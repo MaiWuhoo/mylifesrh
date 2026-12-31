@@ -40,7 +40,6 @@ import { useRo } from "./providers/ReadOnly";
 import { TaskBoard } from "./taskBoard";
 import { useTaskActions } from "./tasks";
 
-
 /* ------------------------------ shared ------------------------------ */
 const Svg = ({
   d,
@@ -291,9 +290,9 @@ export function ModulesTab({
     );
 
   const hasMissing = (m: Module, s: SubModule) =>
-    subNeeds(keys, m, s).some((k) => docStatus(s, k) === "missing");
+    subNeeds(keys, m, s).some((k) => docStatus(s, k, p) === "missing");
   const shown = missingOnly
-    ? p.modules.filter((m) => moduleCount(m, keys).missing > 0)
+    ? p.modules.filter((m) => moduleCount(m, keys, p).missing > 0)
     : p.modules;
 
   return (
@@ -369,7 +368,7 @@ export function ModulesTab({
 
       {shown.map((m) => {
         const on = open.includes(m.id);
-        const c = moduleCount(m, keys);
+        const c = moduleCount(m, keys, p);
         const rows = missingOnly
           ? m.subs.filter((s) => hasMissing(m, s))
           : m.subs;
@@ -419,6 +418,7 @@ export function ModulesTab({
                     key={k}
                     h={m}
                     t={info(k)}
+                    p={p}
                     where={m.name}
                     onEdit={ro.on ? undefined : () => editDoc(p, m.id, null, k)}
                   />
@@ -498,7 +498,7 @@ export function ModulesTab({
                     <tbody className="divide-y divide-[#f3eff6]">
                       {rows.map((s) => {
                         const need = subNeeds(keys, m, s);
-                        const sc = addCount(emptyCount(), s, need);
+                        const sc = addCount(emptyCount(), s, need, p);
                         const sp = pctOf(sc);
                         const tone =
                           sp === 100
@@ -531,6 +531,7 @@ export function ModulesTab({
                                       key={k}
                                       h={s}
                                       t={info(k)}
+                                      p={p}
                                       where={`${m.name} › ${s.name}`}
                                       onEdit={
                                         ro.on

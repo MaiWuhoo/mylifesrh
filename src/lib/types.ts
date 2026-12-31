@@ -230,7 +230,15 @@ export interface DocMeta {
   note?: string;
   /** Link of a custom doc type (ready-made types keep theirs on the module). */
   url?: string;
+  /** Checklist items done (ids from the project's docChecks). */
+  checks?: string[];
   updatedAt?: string;
+}
+/** One thing a document must cover, e.g. "BE Flow: process, function and data flow". */
+export interface DocCheckItem {
+  id: string;
+  label: string;
+  hint?: string;
 }
 export type DocMetaMap = Partial<Record<DocKey, DocMeta>>;
 export interface SubModule {
@@ -331,6 +339,8 @@ export interface Project extends Base {
   docTypes?: DocKey[];
   /** Doc types you added to this project. */
   customDocs?: CustomDocType[];
+  /** Checklist for a doc type, e.g. BE: Overview, Flow. Done = every item ticked. */
+  docChecks?: Partial<Record<DocKey, DocCheckItem[]>>;
   creds: Credential[];
   /** Project timeline. Older projects have none. */
   milestones?: Milestone[];
@@ -705,46 +715,6 @@ export interface DailyStandup extends Base {
   } | null;
 }
 
-/** What can trigger a timeline webhook. */
-export type HookEvent =
-  | "milestone.created"
-  | "milestone.updated"
-  | "milestone.deleted"
-  | "version.renamed";
-export interface HookLog {
-  at: string;
-  event: string;
-  ok: boolean;
-  /** HTTP status, or 0 when it never got there. */
-  status: number;
-  msg: string;
-  count?: number;
-}
-/** Sends a project's timeline to another system (e.g. Google Apps Script) when it changes. */
-export interface TimelineHook {
-  id: string;
-  projectId: string;
-  on: boolean;
-  name: string;
-  url: string;
-  /** Added to the URL as ?key=… so the other side knows it's you. */
-  key: string;
-  events: HookEvent[];
-  /** Newest first, at most 20. */
-  log?: HookLog[];
-  createdAt?: string;
-  /** Project name on the other side, e.g. "GEP Online Claim System (OCS)". */
-  theirProject?: string;
-  /** Your version ("" = no version) → their plan id. Unset: matched by version, else a new plan. */
-  planFor?: Record<string, string>;
-  /** Your milestone id → their milestone id, to update one of theirs instead of adding. */
-  links?: Record<string, string>;
-  /** Milestones that existed when you switched it on: not sent (unless linked). */
-  skipIds?: string[];
-  /** Send the milestones in skipIds too. */
-  sendExisting?: boolean;
-}
-
 export interface Collections {
   tasks: Task;
   projects: Project;
@@ -760,7 +730,6 @@ export interface Collections {
   profile: MentorProfile;
   reports: WeeklyReport;
   standups: DailyStandup;
-  hooks: TimelineHook;
 }
 export type CollectionName = keyof Collections;
 export const COLLECTIONS: CollectionName[] = [
@@ -778,7 +747,6 @@ export const COLLECTIONS: CollectionName[] = [
   "profile",
   "reports",
   "standups",
-  "hooks",
 ];
 
 export type Db = { [K in CollectionName]: Collections[K][] };
