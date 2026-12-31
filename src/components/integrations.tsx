@@ -3,11 +3,14 @@
 import { useState } from "react";
 import {
   appsScriptFile,
+  fetchPlans,
   HOOK_EVENTS,
   newHookKey,
   sendHook,
   timelinePayload,
+  type TheirPlan,
 } from "@/lib/hooks";
+import { projectMilestones, versionGroups } from "@/lib/milestones";
 import type { HookEvent, Project, TimelineHook } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
 import { useUi } from "./providers/UiProvider";
@@ -17,6 +20,9 @@ const inp =
   "mt-1 block min-h-[42px] w-full rounded-[10px] border border-[#e3dceb] bg-white px-3 text-sm focus:border-pink-400 focus:outline-none";
 const btn =
   "inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[10px] border border-[#e3dceb] bg-white px-3 text-[13px] font-semibold hover:bg-slate-50 disabled:opacity-50";
+
+/** "OCS" → "GEP Online Claim System (OCS)" style names are theirs; start from yours. */
+const guessProject = (name: string) => name;
 
 const when = (iso: string) => {
   const d = new Date(iso);
@@ -66,7 +72,16 @@ export function IntegrationsForm({
     url: h?.url ?? other?.url ?? "",
     key: h?.key ?? other?.key ?? newHookKey(),
     events: h?.events ?? HOOK_EVENTS.map(([k]) => k),
+    theirProject: h?.theirProject ?? guessProject(p.name),
+    planFor: h?.planFor ?? ({} as Record<string, string>),
+    links: h?.links ?? ({} as Record<string, string>),
+    sendExisting: h?.sendExisting ?? false,
   });
+  // milestones that exist now are "theirs already": not sent unless linked
+  const skipIds = h?.skipIds ?? (p.milestones ?? []).map((m) => m.id);
+  const [plans, setPlans] = useState<TheirPlan[] | null>(null);
+  const [projects, setProjects] = useState<string[]>([]);
+  const [loadMsg, setLoadMsg] = useState("");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState<"" | "save" | "test">("");
   const urlOk = /^https:\/\/\S+$/.test(f.url.trim());
@@ -85,11 +100,28 @@ export function IntegrationsForm({
     const data: Omit<TimelineHook, "id"> = {
       projectId: p.id,
       ...d,
+      skipIds,
       log: [],
       createdAt: new Date().toISOString(),
     };
     const id = await add("hooks", data);
     return { id, ...data };
+  };
+  const load = async () => {
+    if (!urlOk) return toast("Paste the web app URL first");
+    setLoadMsg("Loading…");
+    const r = await fetchPlans(f, f.theirProject);
+    if ("error" in r) {
+      setLoadMsg(r.error);
+      return;
+    }
+    setPlans(r.plans);
+    setProjects(r.projects);
+    setLoadMsg(
+      r.plans.length
+        ? `${r.plans.length} plans found`
+        : `No plans for "${f.theirProject}". Pick the exact project name.`,
+    );
   };
   const save = async () => {
     setBusy("save");
@@ -107,7 +139,7 @@ export function IntegrationsForm({
     try {
       const saved = await persist();
       if (!saved) return;
-      const payload = timelinePayload(p, db.tasks, "test");
+      const payload = timelinePayload(p, db.tasks, "test", saved);
       const r = await sendHook(saved, payload);
       if (r.demo) return toast(r.msg);
       await patch("hooks", saved.id, {
@@ -155,6 +187,8 @@ export function IntegrationsForm({
     onClose();
   };
   const log = h?.log ?? [];
+  const groups = versionGroups(projectMilestones(p, db.tasks));
+  const mine = projectMilestones(p, db.tasks);
   const sameKeyAs = (db.hooks ?? []).filter(
     (x) => x.projectId !== p.id && x.key === f.key,
   ).length;
@@ -267,6 +301,155 @@ export function IntegrationsForm({
             ↻ New key
           </button>
         </div>
+      </div>
+
+      <div className="space-y-3 rounded-[14px] border border-[#efe7f1] p-3">
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="block min-w-[220px] flex-1 text-xs font-semibold text-[#4b4769]">
+            Project name in their system
+            <input
+              className={inp}
+              list="their-projects"
+              value={f.theirProject}
+              onChange={(e) => setF({ ...f, theirProject: e.target.value })}
+              placeholder="e.g. GEP Online Claim System (OCS)"
+            />
+            <datalist id="their-projects">
+              {projects.map((x) => (
+                <option key={x} value={x} />
+              ))}
+            </datalist>
+          </label>
+          <button type="button" className={btn} onClick={load}>
+            ↻ Load their plans
+          </button>
+        </div>
+        {loadMsg && <p className="text-xs text-slate-500">{loadMsg}</p>}
+
+        <div>
+          <b className="text-xs text-[#4b4769]">Where your new milestones go</b>
+          <p className="text-[11.5px] text-slate-500">
+            Auto: the plan with the same version, or a new plan for it.
+          </p>
+          <div className="mt-1 space-y-1.5">
+            {groups.map((g) => (
+              <div
+                key={g.key || "none"}
+                className="flex items-center gap-2 text-[13px]"
+              >
+                <span className="w-[110px] flex-none font-semibold">
+                  {g.label}
+                </span>
+                <span aria-hidden="true" className="text-slate-400">
+                  →
+                </span>
+                <select
+                  aria-label={`Plan for ${g.label}`}
+                  className={inp + " !mt-0 !min-h-[36px] !w-auto flex-1"}
+                  value={f.planFor[g.key] ?? ""}
+                  onChange={(e) => {
+                    const planFor = { ...f.planFor };
+                    if (e.target.value) planFor[g.key] = e.target.value;
+                    else delete planFor[g.key];
+                    setF({ ...f, planFor });
+                  }}
+                >
+                  <option value="">Auto (same version, or new plan)</option>
+                  {(plans ?? []).map((pl) => (
+                    <option key={pl.id} value={pl.id}>
+                      {pl.name}
+                      {pl.version ? ` · ${pl.version}` : ""}
+                    </option>
+                  ))}
+                  {f.planFor[g.key] &&
+                    !(plans ?? []).some((pl) => pl.id === f.planFor[g.key]) && (
+                      <option value={f.planFor[g.key]}>(picked before)</option>
+                    )}
+                </select>
+              </div>
+            ))}
+            {!groups.length && (
+              <p className="text-xs text-slate-400">No milestones yet.</p>
+            )}
+          </div>
+        </div>
+
+        <details className="group">
+          <summary className="flex min-h-[36px] cursor-pointer items-center gap-1 text-xs font-semibold text-[#4b4769]">
+            <span className="transition group-open:rotate-90">▸</span>
+            Update their existing milestones
+            {Object.keys(f.links).length > 0 && (
+              <span className="ml-1 rounded-full bg-pink-50 px-2 text-pink-700">
+                {Object.keys(f.links).length} linked
+              </span>
+            )}
+          </summary>
+          <p className="mb-1.5 text-[11.5px] text-slate-500">
+            Link one of your milestones to one they already have. Its status,
+            dates and done date then follow yours. Their name and notes stay.
+            {!plans && " Load their plans first."}
+          </p>
+          <div className="max-h-[260px] space-y-1.5 overflow-auto pr-1">
+            {mine.map((m) => (
+              <div key={m.id} className="flex items-center gap-2 text-[12.5px]">
+                <span className="min-w-0 flex-1 truncate" title={m.title}>
+                  {m.title}
+                  {m.version ? (
+                    <span className="text-slate-400"> · v{m.version}</span>
+                  ) : null}
+                </span>
+                <span aria-hidden="true" className="text-slate-400">
+                  →
+                </span>
+                <select
+                  aria-label={`Link ${m.title}`}
+                  className={
+                    inp +
+                    " !mt-0 !min-h-[34px] !w-[52%] flex-none text-[12.5px]"
+                  }
+                  value={f.links[m.id] ?? ""}
+                  onChange={(e) => {
+                    const links = { ...f.links };
+                    if (e.target.value) links[m.id] = e.target.value;
+                    else delete links[m.id];
+                    setF({ ...f, links });
+                  }}
+                >
+                  <option value="">
+                    {skipIds.includes(m.id) && !f.sendExisting
+                      ? "Not linked (not sent)"
+                      : "Not linked (added as new)"}
+                  </option>
+                  {(plans ?? []).map((pl) => (
+                    <optgroup key={pl.id} label={pl.name}>
+                      {pl.milestones
+                        .filter((x) => !x.mine)
+                        .map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name} · {x.category} · {x.status}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                  {f.links[m.id] &&
+                    !(plans ?? []).some((pl) =>
+                      pl.milestones.some((x) => x.id === f.links[m.id]),
+                    ) && <option value={f.links[m.id]}>(linked before)</option>}
+                </select>
+              </div>
+            ))}
+          </div>
+          <label className="mt-2 flex min-h-[36px] items-center gap-2 text-[12.5px]">
+            <input
+              type="checkbox"
+              checked={f.sendExisting}
+              onChange={(e) => setF({ ...f, sendExisting: e.target.checked })}
+              className="h-4 w-4 accent-pink-600"
+            />
+            Also send the milestones you had before switching this on (unlinked
+            ones are added as new)
+          </label>
+        </details>
       </div>
 
       <fieldset>

@@ -733,6 +733,16 @@ export interface TimelineHook {
   /** Newest first, at most 20. */
   log?: HookLog[];
   createdAt?: string;
+  /** Project name on the other side, e.g. "GEP Online Claim System (OCS)". */
+  theirProject?: string;
+  /** Your version ("" = no version) → their plan id. Unset: matched by version, else a new plan. */
+  planFor?: Record<string, string>;
+  /** Your milestone id → their milestone id, to update one of theirs instead of adding. */
+  links?: Record<string, string>;
+  /** Milestones that existed when you switched it on: not sent (unless linked). */
+  skipIds?: string[];
+  /** Send the milestones in skipIds too. */
+  sendExisting?: boolean;
 }
 
 export interface Collections {

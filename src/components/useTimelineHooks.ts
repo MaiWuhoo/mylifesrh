@@ -29,7 +29,7 @@ export function useTimelineHooks() {
     const hooks = (db.hooks ?? []).filter((h) => h.on && h.url);
     for (const p of db.projects) {
       const mine = hooks.filter((h) => h.projectId === p.id);
-      const sig = timelineSig(p, db.tasks);
+      const sig = mine.length ? timelineSig(p, db.tasks, mine[0]) : "";
       const before = seen.current.get(p.id);
       seen.current.set(p.id, { sig, ms: p.milestones ?? [] });
       // first look after loading, or nothing changed: just remember it
@@ -42,8 +42,8 @@ export function useTimelineHooks() {
       timers.current.set(
         p.id,
         setTimeout(async () => {
-          const payload = timelinePayload(p, db.tasks, event);
           for (const h of due) {
+            const payload = timelinePayload(p, db.tasks, event, h);
             const r = await sendHook(h, payload);
             if (r.demo) continue;
             await patch("hooks", h.id, {

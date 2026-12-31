@@ -41,7 +41,17 @@ export async function POST(req: Request) {
       signal: ctrl.signal,
     });
     const text = (await r.text()).slice(0, 2000);
-    let j: { ok?: boolean; error?: string; milestones?: number } | null = null;
+    let j: {
+      ok?: boolean;
+      error?: string;
+      milestones?: number;
+      added?: number;
+      updated?: number;
+      removed?: number;
+      newPlans?: number;
+      skipped?: number;
+      data?: unknown;
+    } | null = null;
     try {
       j = JSON.parse(text);
     } catch {
@@ -57,9 +67,17 @@ export async function POST(req: Request) {
           : "Got an answer that isn't JSON"
         : j.ok === false
           ? `Their script said: ${j.error || "not ok"}`
-          : `Delivered${typeof j.milestones === "number" ? ` · ${j.milestones} milestones` : ""}`;
+          : j.data
+            ? "OK"
+            : `Delivered${[
+                j.added ? ` · ${j.added} added` : "",
+                j.updated ? ` · ${j.updated} updated` : "",
+                j.removed ? ` · ${j.removed} removed` : "",
+                j.newPlans ? ` · ${j.newPlans} new plan` : "",
+                j.skipped ? ` · ${j.skipped} skipped (they were editing)` : "",
+              ].join("")}`;
     console.log(`[hooks] ${target.host} ${r.status} ${msg}`);
-    return Response.json({ ok, status: r.status, msg });
+    return Response.json({ ok, status: r.status, msg, data: j?.data });
   } catch (e) {
     const msg =
       (e as Error).name === "AbortError"

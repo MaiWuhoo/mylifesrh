@@ -1,6 +1,7 @@
 "use client";
 
 import { getFirebase, isFirebaseConfigured } from "./firebase";
+import { APPS_SCRIPT } from "./hooksScript";
 import { projectMilestones } from "./milestones";
 import type {
   HookEvent,
@@ -27,42 +28,92 @@ export function newHookKey() {
   ).join("");
 }
 
-/** What the other system receives: the whole timeline of one project. */
-export function timelinePayload(p: Project, tasks: Task[], event: string) {
-  const ms = projectMilestones(p, tasks);
+/** Your milestone kinds → Design Vault categories. */
+export const CATEGORY: Record<string, string> = {
+  Design: "UI/UX Design",
+  Development: "Integration",
+  Testing: "Testing",
+  Enhancement: "Enhancement",
+  Release: "Release",
+};
+
+/** Which of your milestones go to the other side. */
+export function sentMilestones(h: Partial<TimelineHook>, p: Project) {
+  const skip = new Set(h.sendExisting ? [] : (h.skipIds ?? []));
+  return (p.milestones ?? []).filter((m) => !skip.has(m.id) || h.links?.[m.id]);
+}
+
+/**
+ * What the other system receives: the project's milestones that are sent, with
+ * Design Vault's names (category, status, completedAt) and where each one goes.
+ */
+export function timelinePayload(
+  p: Project,
+  tasks: Task[],
+  event: string,
+  h: Partial<TimelineHook> = {},
+) {
+  const send = new Set(sentMilestones(h, p).map((m) => m.id));
+  const ms = projectMilestones(p, tasks).filter((m) => send.has(m.id));
+  const ptasks = tasks.filter((t) => t.projectId === p.id);
+  const status = (m: (typeof ms)[number]) => {
+    if (m.status === "Completed") return "Completed";
+    const open = ptasks.filter(
+      (t) => t.milestoneId === m.id && t.status !== "Complete",
+    );
+    if (open.length && open.every((t) => t.status === "On Hold"))
+      return "On Hold";
+    if (m.overdue) return "Delayed";
+    return m.status; // Upcoming · In Progress
+  };
   return {
+    action: "sync",
     event,
     projectId: p.id,
     project: p.name,
-    versionLive: p.versionLive || "",
-    versionStaging: p.versionStaging || "",
+    theirProject: (h.theirProject || p.name).trim(),
     updatedAt: new Date().toISOString(),
     milestones: ms.map((m) => ({
       id: m.id,
       title: m.title,
       kind: m.kind,
+      category: CATEGORY[m.kind] ?? m.kind,
       version: m.version,
       start: m.start,
       due: m.end,
-      status: m.status,
-      overdue: m.overdue,
-      doneOn: m.doneOn,
-      tasksDone: m.done,
-      tasksTotal: m.total,
+      status: status(m),
+      completedAt: m.doneOn ? `${m.doneOn} 00:00:00` : "",
       notes: m.notes,
+      /** their plan to put it in, if you picked one for this version */
+      planId: h.planFor?.[m.version] ?? "",
+      /** their milestone to update instead of adding one */
+      linkTo: h.links?.[m.id] ?? "",
     })),
   };
 }
 
+/** Their plans and milestones for one project (to pick from in ⚙ Integrations). */
+export interface TheirPlan {
+  id: string;
+  name: string;
+  version: string;
+  milestones: {
+    id: string;
+    name: string;
+    category: string;
+    status: string;
+    mine: boolean;
+  }[];
+}
+
 /** Same timeline = same signature; any change that the other side would see changes it. */
-export function timelineSig(p: Project, tasks: Task[]) {
-  const pl = timelinePayload(p, tasks, "");
-  return JSON.stringify([
-    pl.project,
-    pl.versionLive,
-    pl.versionStaging,
-    pl.milestones,
-  ]);
+export function timelineSig(
+  p: Project,
+  tasks: Task[],
+  h?: Partial<TimelineHook>,
+) {
+  const pl = timelinePayload(p, tasks, "", h);
+  return JSON.stringify([pl.theirProject, pl.milestones]);
 }
 
 /** Which kind of change it was, from the milestone lists before and after. */
@@ -81,6 +132,8 @@ export type HookResult = {
   status: number;
   msg: string;
   demo?: boolean;
+  /** Their script's answer, e.g. { plans: [...] }. */
+  data?: Record<string, unknown>;
 };
 
 /** Sends through our server (no secrets in the browser's network calls to Google). Never throws. */
@@ -113,64 +166,28 @@ export async function sendHook(
       ok: r.ok && !!j.ok,
       status: j.status ?? r.status,
       msg: j.msg || j.error || `Failed (${r.status})`,
+      data: j.data,
     };
   } catch {
     return { ok: false, status: 0, msg: "No connection" };
   }
 }
 
+/** Asks their script for the plans of a project. */
+export async function fetchPlans(
+  h: Pick<TimelineHook, "url" | "key">,
+  theirProject: string,
+): Promise<{ plans: TheirPlan[]; projects: string[] } | { error: string }> {
+  const r = await sendHook(h, { action: "plans", theirProject });
+  if (r.demo) return { error: "Demo mode: can't reach their sheet" };
+  if (!r.ok) return { error: r.msg };
+  return {
+    plans: (r.data?.plans as TheirPlan[]) ?? [],
+    projects: (r.data?.projects as string[]) ?? [],
+  };
+}
+
 /** The Apps Script file for the other side, with this hook's key filled in. */
 export function appsScriptFile(key: string) {
-  return `/**
- * Receives timeline updates from OrvexaPath and keeps them in a "Timeline" sheet.
- *
- * Add this as a NEW file (e.g. "orvexa.gs") in the same Apps Script project as your
- * web app. It only adds doPost, so your existing doGet (your app's page) keeps working.
- * If the project already has a doPost, merge this into it instead of adding a second one.
- *
- * Then: Deploy > Manage deployments > Edit > Version: New version > Deploy.
- * (Not deployed yet? Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone.)
- *
- * Every update sends the WHOLE timeline of one project, so this replaces that
- * project's rows. New milestones appear, deleted ones disappear.
- */
-const ORVEXA_SECRET = ${JSON.stringify(key)};
-const ORVEXA_SHEET = "Timeline";
-const ORVEXA_HEADER = ["projectId", "project", "milestoneId", "title", "version", "start", "due", "status", "event", "updatedAt"];
-
-function doPost(e) {
-  // Apps Script can't read request headers, so the key comes in the URL (?key=...).
-  if (!e || !e.parameter || e.parameter.key !== ORVEXA_SECRET) return orvexaOut_({ ok: false, error: "wrong key" });
-  let body;
-  try {
-    body = JSON.parse((e.postData && e.postData.contents) || "{}");
-  } catch (err) {
-    return orvexaOut_({ ok: false, error: "not JSON" });
-  }
-  if (!body.projectId || !Array.isArray(body.milestones)) return orvexaOut_({ ok: false, error: "missing projectId or milestones" });
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const sh = ss.getSheetByName(ORVEXA_SHEET) || ss.insertSheet(ORVEXA_SHEET);
-    const old = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, ORVEXA_HEADER.length).getValues() : [];
-    const others = old.filter((r) => r[0] !== body.projectId);
-    const mine = body.milestones.map((m) => [
-      body.projectId, body.project || "", m.id || "", m.title || "", m.version || "",
-      m.start || "", m.due || "", m.status || "", body.event || "", body.updatedAt || new Date().toISOString(),
-    ]);
-    const rows = [ORVEXA_HEADER].concat(others, mine);
-    sh.clearContents();
-    sh.getRange(1, 1, rows.length, ORVEXA_HEADER.length).setValues(rows);
-    return orvexaOut_({ ok: true, project: body.project, milestones: mine.length });
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function orvexaOut_(o) {
-  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
-}
-`;
+  return APPS_SCRIPT.replace("__KEY__", JSON.stringify(key).slice(1, -1));
 }
