@@ -11,8 +11,10 @@ import { shortName, today, uid } from "@/lib/format";
 import {
   buildStandup,
   dayLabel,
+  defaultPrev,
   newStandup,
   prevWorkday,
+  sinceLabel,
   standupMarkdown,
   standupStats,
 } from "@/lib/standup";
@@ -31,8 +33,10 @@ export default function StandupPage() {
   useEffect(() => {
     if (!ready || s || made.current || !ok(date) || date > today()) return;
     made.current = true;
-    add("standups", newStandup(date)).catch(() => (made.current = false));
-  }, [ready, s, date, add]);
+    add("standups", newStandup(date, db.standups)).catch(
+      () => (made.current = false),
+    );
+  }, [ready, s, date, add, db.standups]);
 
   if (!ok(date) || date > today())
     return (
@@ -68,19 +72,24 @@ const STATE: Record<string, [string, string]> = {
   live: ["✓", "bg-green-100 text-green-700"],
   staging: ["✓", "bg-green-100 text-green-700"],
   review: ["✓", "bg-green-100 text-green-700"],
+  early: ["✓", "bg-green-100 text-green-700"],
+  returned: ["↩", "bg-amber-100 text-amber-800"],
+  ongoing: ["↻", "bg-sky-100 text-sky-700"],
   partial: ["↻", "bg-violet-100 text-violet-700"],
   not: ["✕", "bg-red-100 text-red-600"],
 };
 const stateText = (s: string) =>
-  s === "staging"
+  s === "staging" || s === "returned"
     ? "text-amber-700"
-    : s === "partial"
-      ? "text-violet-700"
-      : s === "not"
-        ? "text-red-600"
-        : s === "review"
-          ? "text-pink-700"
-          : "text-green-700";
+    : s === "ongoing"
+      ? "text-sky-700"
+      : s === "partial"
+        ? "text-violet-700"
+        : s === "not"
+          ? "text-red-600"
+          : s === "review"
+            ? "text-pink-700"
+            : "text-green-700";
 
 function Standup({ s }: { s: DailyStandup }) {
   const { db, patch } = useData();
@@ -191,9 +200,7 @@ function Standup({ s }: { s: DailyStandup }) {
           </button>
         </span>
         <span className="text-[12.5px] text-[#6b6889]">
-          Yesterday = <b className="text-[#1e1b3a]">{dayLabel(s.prev)}</b>
-          {new Date(s.date + "T00:00:00").getDay() === 1 &&
-            " (Monday looks back to Friday)"}
+          <SincePicker s={s} locked={locked} />
         </span>
         <span
           className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${locked ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-800"}`}
@@ -254,7 +261,13 @@ function Standup({ s }: { s: DailyStandup }) {
       <div className="flex flex-wrap gap-2">
         {(
           [
-            [`${st.done} / ${st.total}`, "done yesterday", "text-green-700"],
+            [
+              `${st.done} / ${st.total}`,
+              s.prev === prevWorkday(s.date)
+                ? "done yesterday"
+                : `done since ${dayLabel(s.prev)}`,
+              "text-green-700",
+            ],
             [st.planned, "planned today", "text-[#1e1b3a]"],
             [
               st.overdue,
@@ -308,7 +321,9 @@ function Standup({ s }: { s: DailyStandup }) {
               [
                 [
                   `${st.done} / ${st.total}`,
-                  "Done yesterday",
+                  s.prev === prevWorkday(s.date)
+                    ? "Done yesterday"
+                    : `Done since ${dayLabel(s.prev)}`,
                   "bg-green-50 text-green-700",
                 ],
                 [st.planned, "Planned today", "bg-blue-50 text-blue-700"],
@@ -621,7 +636,7 @@ function EditView({
                 <div className="grid md:grid-cols-2">
                   <div className="border-b border-[#f4eef6] px-4 py-3 md:border-b-0 md:border-r">
                     <h3 className="mb-2 text-[11px] font-bold tracking-wider text-slate-400">
-                      YESTERDAY · {dayLabel(s.prev).toUpperCase()}
+                      {sinceLabel(s, true)}
                     </h3>
                     {p.yday.length ? (
                       p.yday.map((i) => (
@@ -642,15 +657,31 @@ function EditView({
                               {i.project}{" "}
                               <b className={stateText(i.state)}>
                                 {i.state === "partial" && i.prog
-                                  ? `checklist ${i.prog}`
-                                  : i.stateLabel.replace(/^[✓✕↻] /, "")}
+                                  ? `overdue · checklist ${i.prog}`
+                                  : i.stateLabel.replace(/^[✓✕↻↩] /, "")}
                               </b>
                             </span>
-                            {(i.state === "partial" || i.state === "not") &&
-                              i.taskId && (
+                            {i.taskId &&
+                              [
+                                "partial",
+                                "not",
+                                "ongoing",
+                                "returned",
+                              ].includes(i.state) && (
                                 <WhyBox
                                   value={s.marks[i.taskId]?.why ?? ""}
                                   onSave={(why) => mark(i.taskId!, { why })}
+                                  soft={
+                                    i.state === "ongoing" ||
+                                    i.state === "returned"
+                                  }
+                                  ph={
+                                    i.state === "returned"
+                                      ? "What needs changing? (optional)"
+                                      : i.state === "ongoing"
+                                        ? "Progress note (optional) e.g. API done, UI next"
+                                        : undefined
+                                  }
                                 />
                               )}
                           </div>
@@ -658,7 +689,11 @@ function EditView({
                       ))
                     ) : (
                       <p className="text-xs text-slate-400">
-                        Nothing on {dayLabel(s.prev)}.
+                        Nothing{" "}
+                        {sinceLabel(s).startsWith("Since")
+                          ? sinceLabel(s).toLowerCase()
+                          : `on ${dayLabel(s.prev)}`}
+                        .
                       </p>
                     )}
                   </div>
@@ -697,6 +732,11 @@ function EditView({
                               className={`block text-[13.5px] leading-snug ${i.off ? "text-slate-400" : ""}`}
                             >
                               {i.title}
+                              {i.rework && (
+                                <span className="ml-1.5 rounded-md bg-amber-100 px-1.5 py-0.5 align-middle text-[10.5px] font-bold text-amber-800">
+                                  ↩ Rework
+                                </span>
+                              )}
                             </b>
                             <span className="text-xs text-slate-500">
                               {i.project}
@@ -835,9 +875,15 @@ function EditView({
         <b className="block text-[13px] text-[#1e1b3a]">
           How tasks are pulled in
         </b>
-        <b>Yesterday:</b> tasks finished, sent for review or with checklist
-        items ticked on {dayLabel(s.prev)}, plus anything that was in progress,
-        due or in yesterday&apos;s plan but isn&apos;t done. <b>Today:</b> In
+        <b>Yesterday:</b> tasks finished, sent for review, sent back or with
+        checklist items ticked{" "}
+        {sinceLabel(s).startsWith("Since")
+          ? `since ${dayLabel(s.prev)}`
+          : `on ${dayLabel(s.prev)}`}
+        , tasks finished this morning, plus anything in progress or in the last
+        plan. Work that isn&apos;t due yet shows as <b>Ongoing</b> and
+        doesn&apos;t count against you; only overdue work is <b>Not done</b>.
+        After leave it looks back to your last stand-up. <b>Today:</b> In
         Progress, due today, overdue and your pinned tasks. Untick to leave one
         out, pick any other task, or add a line. <b>Blockers:</b> On Hold tasks,
         &quot;waiting on&quot; and extension requests, plus lines you add.
@@ -849,9 +895,14 @@ function EditView({
 function WhyBox({
   value,
   onSave,
+  soft,
+  ph,
 }: {
   value: string;
   onSave: (v: string) => void;
+  /** a note, not an excuse: grey instead of yellow */
+  soft?: boolean;
+  ph?: string;
 }) {
   const [v, setV] = useState(value);
   return (
@@ -862,9 +913,9 @@ function WhyBox({
       onKeyDown={(e) =>
         e.key === "Enter" && (e.target as HTMLInputElement).blur()
       }
-      placeholder="Why not done? e.g. waiting for vendor key"
-      aria-label="Why not done"
-      className="mt-1.5 block min-h-[34px] w-full rounded-lg border border-amber-200 bg-amber-50 px-2.5 text-xs text-amber-900 placeholder:text-amber-700/60 focus:border-amber-400 focus:outline-none"
+      placeholder={ph ?? "Why not done? e.g. waiting for vendor key"}
+      aria-label={soft ? "Note" : "Why not done"}
+      className={`mt-1.5 block min-h-[34px] w-full rounded-lg border px-2.5 text-xs focus:outline-none ${soft ? "border-slate-200 bg-slate-50 text-slate-700 placeholder:text-slate-400 focus:border-slate-400" : "border-amber-200 bg-amber-50 text-amber-900 placeholder:text-amber-700/60 focus:border-amber-400"}`}
     />
   );
 }
@@ -910,5 +961,76 @@ function AddLine({
       aria-label={label.replace("+ ", "")}
       className="min-h-[34px] min-w-[220px] flex-1 rounded-lg border border-[#e3dceb] px-2.5 text-xs focus:border-pink-400 focus:outline-none"
     />
+  );
+}
+
+/** "Yesterday = Wed 30 Dec", changeable to look further back (after leave). */
+function SincePicker({ s, locked }: { s: DailyStandup; locked: boolean }) {
+  const { db, patch } = useData();
+  const [editing, setEditing] = useState(false);
+  const one = prevWorkday(s.date);
+  const auto = defaultPrev(
+    s.date,
+    db.standups.filter((x) => x.date !== s.date),
+  );
+  const set = (v: string) =>
+    v && v < s.date && v !== s.prev && patch("standups", s.id, { prev: v });
+  if (locked)
+    return (
+      <>
+        {sinceLabel(s).startsWith("Since") ? "Since" : "Yesterday ="}{" "}
+        <b className="text-[#1e1b3a]">{dayLabel(s.prev)}</b>
+      </>
+    );
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {editing ? (
+        <label className="inline-flex items-center gap-1.5">
+          {s.prev === one ? "Yesterday =" : "Since"}
+          <input
+            type="date"
+            autoFocus
+            value={s.prev}
+            max={one}
+            onChange={(e) => set(e.target.value)}
+            onBlur={() => setEditing(false)}
+            aria-label="Look back from"
+            className="min-h-[32px] rounded-lg border border-[#e3dceb] px-2 text-[12.5px] font-semibold text-[#1e1b3a]"
+          />
+        </label>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          title="Change the day it looks back from"
+          className="min-h-[32px] rounded-lg px-1 hover:bg-slate-50"
+        >
+          {s.prev === one ? "Yesterday =" : "Since"}{" "}
+          <b className="text-[#1e1b3a]">{dayLabel(s.prev)}</b>{" "}
+          <span className="text-slate-400">✎</span>
+        </button>
+      )}
+      {s.prev !== one && (
+        <button
+          type="button"
+          onClick={() => set(one)}
+          className="min-h-[32px] rounded-lg px-1.5 text-[12px] font-semibold text-pink-700 hover:bg-pink-50"
+        >
+          Just yesterday
+        </button>
+      )}
+      {s.prev === one && auto !== one && (
+        <button
+          type="button"
+          onClick={() => set(auto)}
+          className="min-h-[32px] rounded-lg px-1.5 text-[12px] font-semibold text-pink-700 hover:bg-pink-50"
+        >
+          Back from leave? Since {dayLabel(auto)}
+        </button>
+      )}
+      {new Date(s.date + "T00:00:00").getDay() === 1 && s.prev === one && (
+        <span>(Monday looks back to Friday)</span>
+      )}
+    </span>
   );
 }

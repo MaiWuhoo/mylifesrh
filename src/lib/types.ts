@@ -189,6 +189,8 @@ export interface Task extends Base {
   quality?: Quality | null;
   /** How many times it was sent back. */
   sentBack?: number;
+  /** Last day it went back to work after review or done (sent back, reopened). */
+  returnedAt?: DateStr | null;
   comments?: TaskComment[];
   /** Written by the intern in the portal. */
   internNotes?: string;
@@ -658,7 +660,7 @@ export interface StandupItem {
   title: string;
   project: string;
   desc: string;
-  /** done · review · staging · live · partial · not · plan */
+  /** done · early · review · staging · live · returned · ongoing · partial · not · plan */
   state: string;
   stateLabel: string;
   prog: string;
@@ -666,6 +668,8 @@ export interface StandupItem {
   due: string;
   late: boolean;
   off?: boolean;
+  /** Sent back or reopened: shown as "↩ Rework" in today's plan. */
+  rework?: boolean;
 }
 export interface StandupPerson {
   who: string;
@@ -681,7 +685,7 @@ export interface StandupPerson {
 export interface DailyStandup extends Base {
   /** Meeting day. */
   date: DateStr;
-  /** The working day it looks back on. */
+  /** First day it looks back on: the last working day, or the last stand-up after leave. */
   prev: DateStr;
   status: "draft" | "presented";
   /** Per task: left out of today's plan, or why it wasn't done. */

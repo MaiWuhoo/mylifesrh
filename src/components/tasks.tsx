@@ -54,6 +54,7 @@ export function useTaskActions() {
       startedAt: n.startedAt,
       completedAt: n.completedAt,
       submittedAt: n.submittedAt ?? null,
+      ...(n.returnedAt !== t.returnedAt ? { returnedAt: n.returnedAt } : {}),
     });
   };
   const openTask = (task?: Task, preset: Partial<Task> = {}) =>

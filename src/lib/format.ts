@@ -114,9 +114,17 @@ export const stripProto = (u: string) =>
 export function withStatusDates<
   T extends Pick<Task, "status" | "startedAt" | "completedAt"> & {
     submittedAt?: string | null;
+    returnedAt?: string | null;
   },
 >(t: T): T {
   const n = { ...t };
+  // back to work after review or done: sent back or reopened
+  if (
+    n.status !== "In Review" &&
+    n.status !== "Complete" &&
+    (n.submittedAt || n.completedAt)
+  )
+    n.returnedAt = today();
   if (n.status === "In Review")
     n.submittedAt = n.submittedAt || new Date().toISOString();
   else if (n.status !== "Complete") n.submittedAt = null;

@@ -37,10 +37,45 @@ const dm = (d: string) =>
 const daysApart = (a: string, b: string) =>
   Math.round((D(b).getTime() - D(a).getTime()) / 864e5);
 
-export function newStandup(date: string): Omit<DailyStandup, "id"> {
+/** How far back "since the last stand-up" may reach (after leave). */
+const MAX_LOOKBACK = 21;
+
+/**
+ * First day a stand-up looks back on: the last working day, or, when there
+ * was no stand-up on it (leave, a holiday), the day of the last stand-up.
+ */
+export function defaultPrev(date: string, standups: { date: string }[] = []) {
+  const p = prevWorkday(date);
+  const last = standups
+    .map((x) => x.date)
+    .filter((d) => d < p)
+    .sort()
+    .pop();
+  const gap = last ? daysApart(last, p) : 0;
+  return last &&
+    gap > 0 &&
+    gap <= MAX_LOOKBACK &&
+    !standups.some((x) => x.date === p)
+    ? last
+    : p;
+}
+
+/** "Yesterday · Wed 30 Dec" or "Since Fri 25 Dec". */
+export function sinceLabel(s: { date: string; prev: string }, upper = false) {
+  const one = s.prev === prevWorkday(s.date);
+  const t = one
+    ? `Yesterday · ${dayLabel(s.prev)}`
+    : `Since ${dayLabel(s.prev)}`;
+  return upper ? t.toUpperCase() : t;
+}
+
+export function newStandup(
+  date: string,
+  standups: { date: string }[] = [],
+): Omit<DailyStandup, "id"> {
   return {
     date,
-    prev: prevWorkday(date),
+    prev: defaultPrev(date, standups),
     status: "draft",
     marks: {},
     picked: [],
@@ -124,42 +159,65 @@ export function buildStandup(
     const tasks = db.tasks.filter((t) => mine(t, p.who));
 
     /* ---------------- yesterday ---------------- */
+    // From `prev` up to the day before the meeting: one day normally, more after leave.
+    const inWin = (x?: string | null) =>
+      !!x && x.slice(0, 10) >= prev && x.slice(0, 10) < date;
     const ydayTasks = tasks.filter((t) => {
       const done = t.completedAt ?? "";
       if (t.status === "Complete" && done && done < prev) return false;
       if (t.status === "Complete" && done > date) return false;
-      if (done === prev) return true;
-      if ((t.submittedAt ?? "").slice(0, 10) === prev) return true;
-      if ((t.checklist ?? []).some((c) => c.doneAt === prev)) return true;
+      // finished this morning, before the meeting
+      if (t.status === "Complete" && done === date)
+        return (t.createdAt ?? "").slice(0, 10) < date;
+      if (inWin(done)) return true;
+      if (inWin(t.submittedAt)) return true;
+      if (inWin(t.returnedAt)) return true;
+      if ((t.checklist ?? []).some((c) => inWin(c.doneAt))) return true;
       if (prevPlan.has(t.id)) return true;
       if (t.status === "Complete") return false;
-      if ((t.createdAt ?? "").slice(0, 10) > prev) return false;
+      if ((t.createdAt ?? "").slice(0, 10) >= date) return false;
       return (
         t.status === "In Progress" ||
         t.status === "In Review" ||
-        (!!t.dueDate && t.dueDate <= prev)
+        (!!t.dueDate && t.dueDate < date)
       );
     });
     const yday: StandupItem[] = ydayTasks.map((t) => {
       const ck = t.checklist ?? [];
-      const doneBy = t.status === "Complete" && (t.completedAt ?? "") <= prev;
+      const doneBy = t.status === "Complete" && (t.completedAt ?? "") < date;
+      const early = t.status === "Complete" && t.completedAt === date;
       const review =
-        t.status === "In Review" && (t.submittedAt ?? "").slice(0, 10) <= prev;
-      const ticked = ck.some((c) => c.done && (!c.doneAt || c.doneAt <= prev));
+        t.status === "In Review" && (t.submittedAt ?? "").slice(0, 10) < date;
+      // sent back or reopened since the last stand-up (this morning too)
+      const returned =
+        !doneBy &&
+        !early &&
+        !review &&
+        !!t.returnedAt &&
+        t.returnedAt >= prev &&
+        t.returnedAt <= date;
+      const overdue = !!t.dueDate && t.dueDate < date;
+      const ticked = ck.some((c) => c.done && (!c.doneAt || c.doneAt < date));
       const state = doneBy
         ? t.env === "Live"
           ? "live"
           : t.env === "Staging"
             ? "staging"
             : "done"
-        : review
-          ? "review"
-          : ticked || t.status === "In Progress"
-            ? "partial"
-            : "not";
+        : early
+          ? "early"
+          : review
+            ? "review"
+            : returned
+              ? "returned"
+              : !overdue
+                ? "ongoing"
+                : ticked || t.status === "In Progress"
+                  ? "partial"
+                  : "not";
       const lines: StandupItem["lines"] = ck.map((c) => ({
         mark:
-          c.done && c.doneAt === prev
+          c.done && inWin(c.doneAt)
             ? "new"
             : c.done && (!c.doneAt || c.doneAt < prev)
               ? "done"
@@ -167,11 +225,13 @@ export function buildStandup(
         text: c.t,
       }));
       const note =
-        s.marks[t.id]?.why?.trim() || (doneBy ? (t.doneNote ?? "").trim() : "");
+        s.marks[t.id]?.why?.trim() ||
+        (doneBy || early ? (t.doneNote ?? "").trim() : "");
       if (note) lines.push({ mark: "note", text: note });
       const shownProg = ck.length
-        ? `${ck.filter((c) => c.done && (!c.doneAt || c.doneAt <= prev)).length}/${ck.length}`
+        ? `${ck.filter((c) => c.done && (!c.doneAt || c.doneAt < date)).length}/${ck.length}`
         : "";
+      const sent = (t.sentBack ?? 0) > 1 ? ` (${t.sentBack}×)` : "";
       return {
         taskId: t.id,
         title: t.title,
@@ -179,21 +239,29 @@ export function buildStandup(
         desc: firstLine(t.notes),
         state,
         stateLabel:
-          state === "review"
-            ? "✓ Sent for review"
-            : state === "partial"
-              ? "↻ In progress"
-              : state === "not"
-                ? "✕ Not done"
-                : envLabel(t),
+          state === "early"
+            ? "✓ Done this morning"
+            : state === "review"
+              ? "✓ Sent for review"
+              : state === "returned"
+                ? `↩ Sent back for changes${sent}`
+                : state === "ongoing"
+                  ? `↻ Ongoing${t.dueDate ? ` · due ${dm(t.dueDate)}` : ""}`
+                  : state === "partial"
+                    ? "↻ In progress · overdue"
+                    : state === "not"
+                      ? "✕ Not done"
+                      : envLabel(t),
         prog: shownProg,
         lines,
         due: t.dueDate ? dm(t.dueDate) : "",
-        late: !!t.dueDate && t.dueDate < prev && !doneBy,
+        late: overdue && !doneBy && !early,
       };
     });
     const isDone = (i: StandupItem) =>
-      ["done", "live", "staging", "review"].includes(i.state);
+      ["done", "early", "live", "staging", "review"].includes(i.state);
+    // ongoing work that isn't due yet doesn't count as "not done"
+    const counted = (i: StandupItem) => i.state !== "ongoing";
 
     /* ---------------- today ---------------- */
     const picked = new Set(s.picked);
@@ -238,6 +306,8 @@ export function buildStandup(
               : dm(t.dueDate),
         late,
         off: !!s.marks[t.id]?.off,
+        rework:
+          !!t.returnedAt && t.returnedAt >= prev && t.status !== "In Review",
       };
     });
     for (const l of s.lines.filter((l) => l.who === p.who && l.kind === "plan"))
@@ -284,7 +354,7 @@ export function buildStandup(
       plan,
       blocks,
       done: yday.filter(isDone).length,
-      total: yday.length,
+      total: yday.filter(counted).length,
     };
   });
 }
@@ -335,7 +405,7 @@ export function standupMarkdown(
     "",
     `**Prepared By:** ${preparedBy}  `,
     `**Team:** ${people.map((p) => p.name).join(", ")}  `,
-    `**Done yesterday (${dayLabel(s.prev)}):** ${st.done} / ${st.total} · **Planned today:** ${st.planned} · **Overdue:** ${st.overdue} · **Blockers:** ${st.blockers}`,
+    `**Done ${s.prev === prevWorkday(s.date) ? `yesterday (${dayLabel(s.prev)})` : `since ${dayLabel(s.prev)}`}:** ${st.done} / ${st.total} · **Planned today:** ${st.planned} · **Overdue:** ${st.overdue} · **Blockers:** ${st.blockers}`,
     "",
     "## 1. YESTERDAY'S PROGRESS",
     "",
@@ -360,7 +430,7 @@ export function standupMarkdown(
   for (const p of people)
     for (const i of p.plan.filter((x) => !x.off))
       out.push(
-        `| ${++n} | ${cell(p.name)} | ${cell(i.project)} | ${cell(i.title)}${i.desc ? `<br>_${cell(i.desc)}_` : ""} | ${cell(i.due) || "—"} | ${cell(det(i)) || "—"} |`,
+        `| ${++n} | ${cell(p.name)} | ${cell(i.project)} | ${cell(i.title)}${i.rework ? " ↩ _rework_" : ""}${i.desc ? `<br>_${cell(i.desc)}_` : ""} | ${cell(i.due) || "—"} | ${cell(det(i)) || "—"} |`,
       );
   if (!n) out.push("| — | — | — | Nothing planned | — | — |");
   out.push(
