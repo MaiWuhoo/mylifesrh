@@ -621,6 +621,7 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
   const db: Db = {
     reports: [],
     standups: [],
+    hooks: [],
     projects,
     clients,
     onboarding,

@@ -18,6 +18,7 @@ import {
 import { PortalFrame } from "./portal/PortalShell";
 import { usePortalSync } from "./portal/usePortalSync";
 import { useAutoReport } from "./useAutoReport";
+import { useTimelineHooks } from "./useTimelineHooks";
 
 const NAV: [string, [IconName, string, string][]][] = [
   [
@@ -239,6 +240,7 @@ function TransferBanner() {
 function Frame({ children }: { children: ReactNode }) {
   usePortalSync();
   useAutoReport();
+  useTimelineHooks();
   const [col, setCol] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const pathname = usePathname();

@@ -705,6 +705,36 @@ export interface DailyStandup extends Base {
   } | null;
 }
 
+/** What can trigger a timeline webhook. */
+export type HookEvent =
+  | "milestone.created"
+  | "milestone.updated"
+  | "milestone.deleted"
+  | "version.renamed";
+export interface HookLog {
+  at: string;
+  event: string;
+  ok: boolean;
+  /** HTTP status, or 0 when it never got there. */
+  status: number;
+  msg: string;
+  count?: number;
+}
+/** Sends a project's timeline to another system (e.g. Google Apps Script) when it changes. */
+export interface TimelineHook {
+  id: string;
+  projectId: string;
+  on: boolean;
+  name: string;
+  url: string;
+  /** Added to the URL as ?key=… so the other side knows it's you. */
+  key: string;
+  events: HookEvent[];
+  /** Newest first, at most 20. */
+  log?: HookLog[];
+  createdAt?: string;
+}
+
 export interface Collections {
   tasks: Task;
   projects: Project;
@@ -720,6 +750,7 @@ export interface Collections {
   profile: MentorProfile;
   reports: WeeklyReport;
   standups: DailyStandup;
+  hooks: TimelineHook;
 }
 export type CollectionName = keyof Collections;
 export const COLLECTIONS: CollectionName[] = [
@@ -737,6 +768,7 @@ export const COLLECTIONS: CollectionName[] = [
   "profile",
   "reports",
   "standups",
+  "hooks",
 ];
 
 export type Db = { [K in CollectionName]: Collections[K][] };
