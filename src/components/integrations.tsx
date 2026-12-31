@@ -55,11 +55,16 @@ export function IntegrationsForm({
   const { db, add, patch, del: removeDoc } = useData();
   const { toast, confirm } = useUi();
   const h = (db.hooks ?? []).find((x) => x.projectId === p.id);
+  // A new project starts with the same URL and key as your other projects,
+  // so the designer keeps one script and one key for all of them.
+  const other = (db.hooks ?? [])
+    .filter((x) => x.projectId !== p.id && x.url)
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
   const [f, setF] = useState({
     on: h?.on ?? true,
-    name: h?.name ?? "Designer · Apps Script",
-    url: h?.url ?? "",
-    key: h?.key ?? newHookKey(),
+    name: h?.name ?? other?.name ?? "Designer · Apps Script",
+    url: h?.url ?? other?.url ?? "",
+    key: h?.key ?? other?.key ?? newHookKey(),
     events: h?.events ?? HOOK_EVENTS.map(([k]) => k),
   });
   const [show, setShow] = useState(false);
@@ -150,9 +155,18 @@ export function IntegrationsForm({
     onClose();
   };
   const log = h?.log ?? [];
+  const sameKeyAs = (db.hooks ?? []).filter(
+    (x) => x.projectId !== p.id && x.key === f.key,
+  ).length;
 
   return (
     <div className="space-y-4">
+      {!h && other && (
+        <p className="rounded-xl bg-green-50 px-3 py-2 text-[12.5px] text-green-800">
+          Filled in from your other project, so the designer&apos;s script
+          already works for this one too. Just Save.
+        </p>
+      )}
       <div className="flex items-center gap-3 rounded-[14px] border border-[#efe7f1] p-3">
         <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-green-50 text-lg text-green-700">
           ⇄
@@ -221,6 +235,13 @@ export function IntegrationsForm({
         <span className="font-normal text-slate-400">
           · the same key goes in the designer&apos;s script
         </span>
+        {sameKeyAs > 0 && (
+          <span className="mt-0.5 block font-normal text-slate-500">
+            Same key as {sameKeyAs} other{" "}
+            {sameKeyAs === 1 ? "project" : "projects"}. ↻ New key changes it
+            here only.
+          </span>
+        )}
         <div className="mt-1 flex flex-wrap gap-2">
           <input
             readOnly
