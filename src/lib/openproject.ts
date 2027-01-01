@@ -1,7 +1,7 @@
 "use client";
 
 import { getFirebase, isFirebaseConfigured } from "./firebase";
-import { today, withStatusDates } from "./format";
+import { today } from "./format";
 import type { Db, OpItem, OpSync, Project, Task } from "./types";
 
 /** Shorter than this (after trimming) counts as "no description", e.g. "TBD". */
@@ -36,7 +36,12 @@ export function guessProject(opName: string, projects: Project[]) {
 }
 
 type SyncAnswer =
-  | { ok: true; me: string; items: OpItem[] }
+  | {
+      ok: true;
+      me: string;
+      items: OpItem[];
+      done: { id: number; at: string }[];
+    }
   | { ok: false; error: string; demo?: boolean };
 
 /** Asks our server to read your work packages from OP. Never throws. */
@@ -61,7 +66,12 @@ export async function fetchOp(url: string, token: string): Promise<SyncAnswer> {
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.ok)
       return { ok: false, error: j.error || `Failed (${r.status})` };
-    return { ok: true, me: j.me ?? "", items: j.items ?? [] };
+    return {
+      ok: true,
+      me: j.me ?? "",
+      items: j.items ?? [],
+      done: j.done ?? [],
+    };
   } catch {
     return { ok: false, error: "No connection" };
   }
@@ -69,6 +79,7 @@ export async function fetchOp(url: string, token: string): Promise<SyncAnswer> {
 
 type Store = {
   add: (c: "tasks", d: Omit<Task, "id">) => Promise<string>;
+  del: (c: "tasks", id: string) => Promise<void>;
   patch: {
     (c: "tasks", id: string, d: Partial<Task>): Promise<void>;
     (c: "opsync", id: string, d: Partial<OpSync>): Promise<void>;
@@ -87,12 +98,50 @@ export async function runOpSync(db: Db, op: OpSync, s: Store) {
     if (!r.demo) await s.patch("opsync", op.id, { lastError: r.error });
     return { ok: false, msg: r.error };
   }
+  return applyOp(db, op, r, s, now);
+}
+
+/** Brings tasks in step with what OP answered, and saves the list. */
+export async function applyOp(
+  db: Db,
+  op: OpSync,
+  r: Extract<SyncAnswer, { ok: true }>,
+  s: Store,
+  now = new Date().toISOString(),
+) {
   let made = 0;
   let closed = 0;
+  let removed = 0;
   const byOp = new Map(db.tasks.filter((t) => t.opId).map((t) => [t.opId!, t]));
+  // finished in OP (any age): its task is Complete on the day it finished in OP
+  const finished = new Map(r.done.map((d) => [d.id, d.at]));
+  for (const i of r.items)
+    if (i.closed && !finished.has(i.id)) finished.set(i.id, i.updatedAt);
+  for (const [id, at] of finished) {
+    const t = byOp.get(id);
+    if (!t || t.status === "Complete") continue;
+    const created = (t as { createdAt?: string }).createdAt ?? "";
+    const untouched =
+      (t.status === "Active" || t.status === "Backlog") && !t.startedAt;
+    if (untouched && at && created && Date.parse(created) >= Date.parse(at)) {
+      // made from a work package that was already finished: it shouldn't exist
+      await s.del("tasks", t.id);
+      removed++;
+      continue;
+    }
+    // dated when it finished in OP, so old work doesn't show as "done today"
+    const day = at ? at.slice(0, 10) : today();
+    await s.patch("tasks", t.id, {
+      status: "Complete",
+      startedAt: t.startedAt ?? day,
+      completedAt: day,
+      submittedAt: t.submittedAt ?? null,
+    });
+    closed++;
+  }
   for (const i of r.items) {
     const t = byOp.get(i.id);
-    if (!t && !i.closed && op.autoTasks) {
+    if (!t && !i.closed && !finished.has(i.id) && op.autoTasks) {
       const projectId = op.projectMap[i.project];
       if (!projectId) continue;
       await s.add("tasks", {
@@ -109,15 +158,6 @@ export async function runOpSync(db: Db, op: OpSync, s: Store) {
         opId: i.id,
       } as Omit<Task, "id">);
       made++;
-    } else if (t && i.closed && t.status !== "Complete") {
-      const n = withStatusDates({ ...t, status: "Complete" as const });
-      await s.patch("tasks", t.id, {
-        status: n.status,
-        startedAt: n.startedAt,
-        completedAt: n.completedAt ?? today(),
-        submittedAt: n.submittedAt ?? null,
-      });
-      closed++;
     }
   }
   await s.patch("opsync", op.id, {
@@ -134,7 +174,10 @@ export async function runOpSync(db: Db, op: OpSync, s: Store) {
       `${r.items.filter((i) => !i.closed).length} open`,
       miss ? `${miss} without description` : "all described ✓",
       made ? `${made} new task${made > 1 ? "s" : ""}` : "",
-      closed ? `${closed} closed in OP → Complete` : "",
+      closed ? `${closed} finished in OP → Complete` : "",
+      removed
+        ? `${removed} task${removed > 1 ? "s" : ""} of already-finished work removed`
+        : "",
     ]
       .filter(Boolean)
       .join(" · "),

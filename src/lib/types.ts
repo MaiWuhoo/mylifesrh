@@ -222,6 +222,10 @@ export interface OpItem {
   /** Length of the description text (0 = empty). */
   descLen: number;
   descPreview: string;
+  /** The description's headings and whether each has your own words under it. */
+  sections?: { h: string; filled: boolean }[];
+  /** The description is (or starts from) the shared template. */
+  template?: boolean;
   start?: string | null;
   due?: string | null;
 }

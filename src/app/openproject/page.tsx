@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { OpSettingsForm, useOpSync } from "@/components/openproject";
 import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
@@ -46,6 +46,21 @@ export default function OpenProjectPage() {
   const op = opOf(db);
   const [tab, setTab] = useState<Tab>("missing");
   const [pick, setPick] = useState("");
+  // which project groups are folded; remembered in this browser
+  const [shut, setShut] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem("orvexa-op-shut") || "{}");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (v && typeof v === "object") setShut(v);
+    } catch {}
+  }, []);
+  const fold = (next: Record<string, boolean>) => {
+    setShut(next);
+    try {
+      localStorage.setItem("orvexa-op-shut", JSON.stringify(next));
+    } catch {}
+  };
   const [q, setQ] = useState("");
 
   const settings = () =>
@@ -85,20 +100,36 @@ export default function OpenProjectPage() {
   const projName = (n: string) =>
     db.projects.find((p) => p.id === op.projectMap[n])?.name;
   const taskOf = (id: number) => db.tasks.find((t) => t.opId === id);
-  const projectsSeen = [...new Set(open.map((i) => i.project))].sort((a, b) =>
-    (projName(a) ?? a).localeCompare(projName(b) ?? b),
+  // one group per project of yours; an OP project you haven't matched is its own group
+  const gk = (i: OpItem) => op.projectMap[i.project] || `op:${i.project}`;
+  const gName = (k: string) =>
+    db.projects.find((p) => p.id === k)?.name ?? k.replace(/^op:/, "");
+  const projectsSeen = [...new Set(open.map(gk))].sort(
+    (a, b) =>
+      Number(a.startsWith("op:")) - Number(b.startsWith("op:")) ||
+      gName(a).localeCompare(gName(b)),
   );
   const ql = q.trim().toLowerCase();
   const shown = (
     tab === "missing" ? missing : tab === "new" ? fresh : open
   ).filter(
     (i) =>
-      (!pick || i.project === pick) &&
+      (!pick || gk(i) === pick) &&
       (!ql || `#${i.id} ${i.subject}`.toLowerCase().includes(ql)),
   );
   const groups = projectsSeen
-    .map((p) => ({ p, list: shown.filter((i) => i.project === p) }))
+    .map((p) => ({
+      p,
+      list: shown
+        .filter((i) => gk(i) === p)
+        .sort(
+          (a, b) =>
+            Number(descMissing(b)) - Number(descMissing(a)) ||
+            b.updatedAt.localeCompare(a.updatedAt),
+        ),
+    }))
     .filter((g) => g.list.length);
+  const allShut = groups.length > 0 && groups.every((g) => shut[g.p]);
 
   const stats: [string, number, string, string][] = [
     [
@@ -219,7 +250,7 @@ export default function OpenProjectPage() {
         <div className="flex flex-wrap items-center gap-2">
           {[
             ["", "All projects"],
-            ...projectsSeen.map((p) => [p, projName(p) ?? p]),
+            ...projectsSeen.map((p) => [p, gName(p)]),
           ].map(([id, name]) => (
             <button
               key={id || "all"}
@@ -233,7 +264,8 @@ export default function OpenProjectPage() {
           ))}
           <span className="flex-1" />
           <span className="text-xs text-[#6b6889]">
-            No description = empty, or under {MIN_DESC} characters (e.g. “TBD”)
+            No description = empty, only the template, or under {MIN_DESC}{" "}
+            characters of your own (e.g. “TBD”)
           </span>
         </div>
       )}
@@ -250,129 +282,161 @@ export default function OpenProjectPage() {
         </p>
       )}
 
+      {groups.length > 1 && (
+        <div className="-mb-2 flex justify-end">
+          <button
+            type="button"
+            onClick={() =>
+              fold(
+                allShut
+                  ? {}
+                  : Object.fromEntries(groups.map((g) => [g.p, true])),
+              )
+            }
+            className="min-h-[32px] rounded-lg px-2 text-xs font-semibold text-[#6b6889] hover:bg-white hover:text-pink-700"
+          >
+            {allShut ? "▸ Expand all" : "▾ Collapse all"}
+          </button>
+        </div>
+      )}
+
       {groups.map(({ p, list }) => {
-        const mine = projName(p);
+        const mine = !p.startsWith("op:");
+        const opNames = [...new Set(list.map((i) => i.project))];
         const miss = list.filter(descMissing).length;
+        const isShut = !!shut[p];
         return (
           <section key={p} className={`${card} overflow-hidden`}>
-            <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-              <b className="text-[15px] text-[#1e1b3a]">{mine ?? p}</b>
-              {mine && (
-                <span className="text-xs text-[#8a87a6]">· {p} in OP</span>
-              )}
+            <div className="flex flex-wrap items-center gap-2 px-2 py-1.5 pr-4">
+              <button
+                type="button"
+                aria-expanded={!isShut}
+                onClick={() => fold({ ...shut, [p]: !isShut })}
+                className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-xl px-2 text-left hover:bg-pink-50/60"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`text-xs text-[#8a87a6] transition-transform ${isShut ? "" : "rotate-90"}`}
+                >
+                  ▶
+                </span>
+                <b className="text-[15px] text-[#1e1b3a]">{gName(p)}</b>
+                <span className="rounded-full bg-slate-100 px-2 text-[11px] font-semibold text-slate-600">
+                  {list.length}
+                </span>
+                {mine && (
+                  <span
+                    className="truncate text-xs text-[#8a87a6]"
+                    title={opNames.join("\n")}
+                  >
+                    ·{" "}
+                    {opNames.length === 1
+                      ? `${opNames[0]} in OP`
+                      : `${opNames.length} OP projects`}
+                  </span>
+                )}
+              </button>
               {!mine && (
                 <button
                   type="button"
                   onClick={settings}
-                  className="text-xs font-semibold text-amber-700 hover:underline"
+                  className="min-h-[36px] text-xs font-semibold text-amber-700 hover:underline"
                 >
                   Not matched to a project: match it
                 </button>
               )}
-              <span className="flex-1" />
               {miss > 0 && (
                 <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-[11.5px] font-bold text-red-600">
                   {miss} without description
                 </span>
               )}
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-[13px]">
-                <thead>
-                  <tr className="bg-[#fdf2f8] text-left text-xs font-bold text-[#1e1b3a]">
-                    <th className="px-4 py-2.5">#</th>
-                    <th className="px-2 py-2.5">Type</th>
-                    <th className="px-2 py-2.5">Subject</th>
-                    <th className="px-2 py-2.5">Status</th>
-                    <th className="px-2 py-2.5">Description</th>
-                    <th className="px-2 py-2.5">In OrvexaPath</th>
-                    <th className="px-4 py-2.5" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#f4eef6]">
-                  {list.map((i) => {
-                    const t = taskOf(i.id);
-                    return (
-                      <tr key={i.id}>
-                        <td className="px-4 py-2.5 font-mono text-[#6b6889]">
-                          #{i.id}
-                        </td>
-                        <td className="px-2 py-2.5">
-                          {i.type && (
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase ${TYPE[i.type.toLowerCase()] ?? "bg-slate-100 text-slate-600"}`}
+            {!isShut && (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[860px] text-[13px]">
+                  <thead>
+                    <tr className="bg-[#fdf2f8] text-left text-xs font-bold text-[#1e1b3a]">
+                      <th className="px-4 py-2.5">#</th>
+                      <th className="px-2 py-2.5">Type</th>
+                      <th className="px-2 py-2.5">Subject</th>
+                      <th className="px-2 py-2.5">Status</th>
+                      <th className="px-2 py-2.5">Description</th>
+                      <th className="px-2 py-2.5">In OrvexaPath</th>
+                      <th className="px-4 py-2.5" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#f4eef6]">
+                    {list.map((i) => {
+                      const t = taskOf(i.id);
+                      return (
+                        <tr key={i.id}>
+                          <td className="px-4 py-2.5 font-mono text-[#6b6889]">
+                            #{i.id}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            {i.type && (
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase ${TYPE[i.type.toLowerCase()] ?? "bg-slate-100 text-slate-600"}`}
+                              >
+                                {i.type}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <b className="text-[#1e1b3a]">{i.subject}</b>
+                            {isNew(i) && (
+                              <span className="ml-1.5 rounded-md bg-pink-50 px-1.5 py-0.5 text-[10.5px] font-bold text-pink-600">
+                                NEW
+                              </span>
+                            )}
+                            <span className="block text-[11.5px] text-[#8a87a6]">
+                              {opNames.length > 1 && `${i.project} · `}
+                              Created {ago(i.createdAt)}
+                              {i.due
+                                ? ` · due ${new Date(i.due + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`
+                                : ""}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2.5 text-[#4b4769]">
+                            {i.status}
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <DescBadge i={i} />
+                          </td>
+                          <td className="px-2 py-2.5 text-xs">
+                            {t ? (
+                              <Link
+                                href={`/tasks?task=${t.id}`}
+                                className="font-semibold text-slate-600 hover:text-pink-700"
+                              >
+                                ✓ Task · {t.status}
+                              </Link>
+                            ) : (
+                              <span className="text-slate-400">
+                                {op.autoTasks && !mine
+                                  ? "Match project for a task"
+                                  : "No task"}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <a
+                              href={opUrl(op.url, i.id)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[36px] items-center whitespace-nowrap rounded-[10px] border border-pink-300 px-3 text-[12.5px] font-semibold text-pink-600 hover:bg-pink-50"
                             >
-                              {i.type}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-2 py-2.5">
-                          <b className="text-[#1e1b3a]">{i.subject}</b>
-                          {isNew(i) && (
-                            <span className="ml-1.5 rounded-md bg-pink-50 px-1.5 py-0.5 text-[10.5px] font-bold text-pink-600">
-                              NEW
-                            </span>
-                          )}
-                          <span className="block text-[11.5px] text-[#8a87a6]">
-                            Created {ago(i.createdAt)}
-                            {i.due
-                              ? ` · due ${new Date(i.due + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`
-                              : ""}
-                          </span>
-                        </td>
-                        <td className="px-2 py-2.5 text-[#4b4769]">
-                          {i.status}
-                        </td>
-                        <td className="px-2 py-2.5">
-                          {i.descLen === 0 ? (
-                            <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-[11.5px] font-bold text-red-600">
-                              Empty
-                            </span>
-                          ) : descMissing(i) ? (
-                            <span
-                              className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-bold text-amber-700"
-                              title={i.descPreview}
-                            >
-                              Too short · “{i.descPreview}”
-                            </span>
-                          ) : (
-                            <span className="text-[11.5px] font-semibold text-green-700">
-                              ✓ Written
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-2 py-2.5 text-xs">
-                          {t ? (
-                            <Link
-                              href={`/tasks?task=${t.id}`}
-                              className="font-semibold text-slate-600 hover:text-pink-700"
-                            >
-                              ✓ Task · {t.status}
-                            </Link>
-                          ) : (
-                            <span className="text-slate-400">
-                              {op.autoTasks && !mine
-                                ? "Match project for a task"
-                                : "No task"}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <a
-                            href={opUrl(op.url, i.id)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex min-h-[36px] items-center whitespace-nowrap rounded-[10px] border border-pink-300 px-3 text-[12.5px] font-semibold text-pink-600 hover:bg-pink-50"
-                          >
-                            ✎ {descMissing(i) ? "Write in OP" : "Open in OP"} ↗
-                          </a>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                              ✎ {descMissing(i) ? "Write in OP" : "Open in OP"}{" "}
+                              ↗
+                            </a>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         );
       })}
@@ -382,5 +446,56 @@ export default function OpenProjectPage() {
         sync. Nothing is ever changed in OpenProject from here.
       </p>
     </div>
+  );
+}
+
+/** Empty, only the template, too short, or how many of its sections you filled. */
+function DescBadge({ i }: { i: OpItem }) {
+  const secs = i.sections ?? [];
+  const filled = secs.filter((x) => x.filled);
+  const gaps = secs.filter((x) => !x.filled).map((x) => x.h);
+  const pill = "rounded-full px-2.5 py-0.5 text-[11.5px] font-bold";
+  if (i.descLen === 0)
+    return i.template ? (
+      <span
+        className={`${pill} bg-red-50 text-red-600`}
+        title="Only the template's headings and <placeholders>: nothing written yet"
+      >
+        Template only
+      </span>
+    ) : (
+      <span className={`${pill} bg-red-50 text-red-600`}>Empty</span>
+    );
+  if (descMissing(i))
+    return (
+      <span
+        className={`${pill} bg-amber-50 text-amber-700`}
+        title={i.descPreview}
+      >
+        Too short · “{i.descPreview}”
+      </span>
+    );
+  if (secs.length)
+    return (
+      <span
+        className={`text-[11.5px] font-semibold ${gaps.length ? "text-amber-700" : "text-green-700"}`}
+        title={
+          gaps.length
+            ? `Not filled yet: ${gaps.join(", ")}`
+            : "Every section filled"
+        }
+      >
+        ✓ {filled.length}/{secs.length} sections
+        {gaps.length > 0 && (
+          <span className="block max-w-[180px] truncate text-[11px] font-normal text-[#8a87a6] first-letter:uppercase">
+            {gaps.map((g) => g.replace(/^\d+\.\s*/, "")).join(", ")} empty
+          </span>
+        )}
+      </span>
+    );
+  return (
+    <span className="text-[11.5px] font-semibold text-green-700">
+      ✓ Written
+    </span>
   );
 }

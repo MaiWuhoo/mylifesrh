@@ -1,4 +1,6 @@
 import { requireMentor } from "@/lib/server/auth";
+import { describe } from "@/lib/server/opDesc";
+
 
 type Wp = {
   id: number;
@@ -11,13 +13,10 @@ type Wp = {
   _links?: Record<string, { title?: string; href?: string | null } | undefined>;
 };
 
-/** Description text without markdown/HTML, so "TBD" in a template still counts as empty. */
-const plain = (s: string) =>
-  s
-    .replace(/<[^>]+>/g, " ")
-    .replace(/[#*_`>~\-[\]()|]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+/** Status names that mean done even when OP doesn't mark the status as closed. */
+const DONE =
+  /^(completed?|closed|done|resolved|rejected|cancell?ed|finished)$/i;
+const DAY = 864e5;
 
 /**
  * Reads the work packages assigned to you from OpenProject with your API token:
@@ -104,31 +103,47 @@ export async function POST(req: Request) {
         { updatedAt: { operator: ">t-", values: ["30"] } },
       ]),
     ]);
+    const desc = describe(
+      [...open, ...done].map((w) => ({
+        id: w.id,
+        raw: w.description?.raw ?? "",
+      })),
+    );
     const shape = (w: Wp, closed: boolean) => {
-      const d = plain(w.description?.raw ?? "");
+      const status = w._links?.status?.title ?? "";
       return {
         id: w.id,
         subject: w.subject ?? `#${w.id}`,
         type: w._links?.type?.title ?? "",
-        status: w._links?.status?.title ?? "",
-        closed,
+        status,
+        closed: closed || DONE.test(status.trim()),
         project: w._links?.project?.title ?? "",
         createdAt: w.createdAt ?? "",
         updatedAt: w.updatedAt ?? "",
-        descLen: d.length,
-        descPreview: d.slice(0, 40),
+        ...desc(w.id),
         start: w.startDate ?? null,
         due: w.dueDate ?? null,
       };
     };
+    const cut = Date.now() - 30 * DAY;
     const items = [
       ...open.map((w) => shape(w, false)),
       ...done.map((w) => shape(w, true)),
-    ];
-    console.log(
-      `[op] ${base.host}: ${open.length} open, ${done.length} recently closed for ${name}`,
+    ].filter(
+      // "Completed" that OP still calls open: keep only the last 30 days, like closed ones
+      (i, n, a) =>
+        a.findIndex((x) => x.id === i.id) === n &&
+        (!i.closed || new Date(i.updatedAt).getTime() >= cut),
     );
-    return Response.json({ ok: true, me: name, items });
+    console.log(
+      `[op] ${base.host}: ${items.filter((i) => !i.closed).length} open, ${items.filter((i) => i.closed).length} done in 30 days, ${items.filter((i) => !i.closed && i.descLen < 30).length} without description, for ${name}`,
+    );
+    // every finished work package, any age, so tasks made from one can be tidied up
+    const finished = [
+      ...open.filter((w) => DONE.test((w._links?.status?.title ?? "").trim())),
+      ...done,
+    ].map((w) => ({ id: w.id, at: w.updatedAt ?? "" }));
+    return Response.json({ ok: true, me: name, items, done: finished });
   } catch (e) {
     const msg =
       (e as Error).name === "AbortError"

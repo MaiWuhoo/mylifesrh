@@ -650,6 +650,7 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
     desc: string,
     status = "New",
     closed = false,
+    filled?: boolean[],
   ) => ({
     id,
     subject,
@@ -661,10 +662,27 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
     updatedAt: at(-daysAgo),
     descLen: desc.length,
     descPreview: desc.slice(0, 40),
+    // the team's 6-part template, and which parts have your own words
+    ...(filled
+      ? {
+          template: true,
+          sections: TPL.map((h, n) => ({ h, filled: filled[n] })),
+        }
+      : {}),
     start: null,
     due: addDays(7 - daysAgo),
   });
+  const TPL = [
+    "1. link docmost",
+    "2. description",
+    "3. plan",
+    "4. acceptance criteria",
+    "5. progress",
+    "6. outcome",
+  ];
+  const no6 = [false, false, false, false, false, false];
   const OPC = "GEP Central Monitoring System (CMS)";
+  const OPL = "3.2 Loopback: CMS";
   const OPO = "GEP Online Claim System (OCS)";
   const opsync = [
     {
@@ -673,12 +691,56 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
       token: "",
       me: "Nurul Maisarah",
       autoTasks: true,
-      projectMap: { [OPC]: CMS, [OPO]: OCS, "HR Payroll": HR },
+      projectMap: { [OPC]: CMS, [OPL]: CMS, [OPO]: OCS, "HR Payroll": HR },
       lastSync: at(0),
       prevSync: at(-1),
       lastError: null,
       items: [
         op(1423, "API Access Request: approve & reject", "Feature", OPC, 0, ""),
+        op(
+          13668,
+          "CMS GEP : API Development : Sync Missed Checkpoint",
+          "Task",
+          OPL,
+          1,
+          "",
+          "In Progress",
+          false,
+          no6,
+        ),
+        op(
+          13640,
+          "CMS GEP : API Development : Device Management",
+          "Task",
+          OPL,
+          3,
+          "https://docs.innates.my/s/cms/device-management · validation · list, add and retire devices",
+          "In Progress",
+          false,
+          [true, true, true, false, true, false],
+        ),
+        op(
+          13621,
+          "CMS GEP : API Development : Announcement Management",
+          "Task",
+          OPL,
+          6,
+          "https://docs.innates.my/s/cms/announcements · engagement · publish announcements",
+          "Completed",
+          true,
+          [true, true, true, true, true, true],
+        ),
+        op(
+          8552,
+          "Kebun Madani: User Management UI and Integration",
+          "Task",
+          "2.0 [Kapitani]: Kebun Madani",
+          4,
+          "",
+          "New",
+          false,
+          no6,
+        ),
         op(
           1418,
           "Access Request: role checks",

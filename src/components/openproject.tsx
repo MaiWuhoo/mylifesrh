@@ -19,7 +19,7 @@ const btn =
 
 /** Sync now, with a toast. Shared by the page and the auto-sync. */
 export function useOpSync() {
-  const { db, add, patch, demo } = useData();
+  const { db, add, patch, del, demo } = useData();
   const { toast } = useUi();
   const [busy, setBusy] = useState(false);
   const run = async (quiet = false) => {
@@ -35,7 +35,7 @@ export function useOpSync() {
     }
     setBusy(true);
     try {
-      const r = await runOpSync(db, op, { add, patch } as never);
+      const r = await runOpSync(db, op, { add, patch, del } as never);
       if (!quiet || !r.ok)
         toast(r.ok ? `Synced · ${r.msg}` : `OpenProject: ${r.msg}`);
     } finally {
