@@ -206,6 +206,8 @@ export interface Task extends Base {
   pinned?: boolean;
   /** OpenProject work package number, when the task came from OP sync. */
   opId?: number | null;
+  /** The due date OP last gave: a date you changed here yourself is never overwritten. */
+  opDue?: string | null;
   /** Each status change with its time (kept from Jan 2027 on), for the OP draft's Progress. */
   statusLog?: { s: TaskStatus; at: string }[];
 }

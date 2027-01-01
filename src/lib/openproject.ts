@@ -119,6 +119,7 @@ export async function applyOp(
   let made = 0;
   let closed = 0;
   let removed = 0;
+  let dated = 0;
   const byOp = new Map(db.tasks.filter((t) => t.opId).map((t) => [t.opId!, t]));
   // finished in OP (any age): its task is Complete on the day it finished in OP
   const finished = new Map(r.done.map((d) => [d.id, d.at]));
@@ -148,6 +149,21 @@ export async function applyOp(
   }
   for (const i of r.items) {
     const t = byOp.get(i.id);
+    // the date you set in OP becomes the task's due date, unless you changed it here
+    if (
+      t &&
+      t.status !== "Complete" &&
+      (i.due ?? null) !== (t.opDue ?? null) &&
+      (!t.dueDate || t.dueDate === (t.opDue ?? null))
+    ) {
+      await s.patch("tasks", t.id, {
+        dueDate: i.due ?? t.dueDate ?? null,
+        opDue: i.due ?? null,
+      });
+      if (i.due && i.due !== t.dueDate) dated++;
+    } else if (t && t.opDue === undefined && i.due && t.dueDate === i.due)
+      // made before we kept track: it still has OP's date, so OP may update it
+      await s.patch("tasks", t.id, { opDue: i.due });
     if (
       !t &&
       !i.closed &&
@@ -170,6 +186,7 @@ export async function applyOp(
         links: [{ type: "OpenProject", url: opUrl(op.url, i.id) }],
         notes: "",
         opId: i.id,
+        opDue: i.due ?? null,
       } as Omit<Task, "id">);
       made++;
     }
@@ -191,6 +208,7 @@ export async function applyOp(
       miss ? `${miss} without description` : "all described ✓",
       made ? `${made} new task${made > 1 ? "s" : ""}` : "",
       closed ? `${closed} finished in OP → Complete` : "",
+      dated ? `${dated} due date${dated > 1 ? "s" : ""} from OP` : "",
       removed
         ? `${removed} task${removed > 1 ? "s" : ""} of already-finished work removed`
         : "",

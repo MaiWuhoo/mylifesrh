@@ -9,6 +9,8 @@ type Wp = {
   updatedAt?: string;
   startDate?: string | null;
   dueDate?: string | null;
+  /** Milestones have one date instead of start/due. */
+  date?: string | null;
   _links?: Record<string, { title?: string; href?: string | null } | undefined>;
 };
 
@@ -127,8 +129,8 @@ export async function POST(req: Request) {
         createdAt: w.createdAt ?? "",
         updatedAt: w.updatedAt ?? "",
         ...desc(w.id),
-        start: w.startDate ?? null,
-        due: w.dueDate ?? null,
+        start: w.startDate ?? w.date ?? null,
+        due: w.dueDate ?? w.date ?? null,
       };
     };
     // everything assigned to you, open first; finished ones newest first, so

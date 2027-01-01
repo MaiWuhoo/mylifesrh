@@ -175,8 +175,15 @@ const inline = (t: string) =>
 
 /** The little markdown OP uses: headings, bullets, bold/italic, links, HTML tables. */
 export function mdToHtml(raw: string): string {
-  // \<placeholder\> is text, not a tag
-  const src = raw.replace(/\\([<>])/g, (_, c) => (c === "<" ? "&lt;" : "&gt;"));
+  // \<placeholder\> and a bare <placeholder> are text, not tags; a ``` fence around it goes
+  const src = raw
+    .replace(/^\s*```[a-z]*\s*\n/i, "")
+    .replace(/\n\s*```\s*$/, "")
+    .replace(/\\([<>])/g, (_, c) => (c === "<" ? "&lt;" : "&gt;"))
+    .replace(
+      /<(?!\/?(figure|table|thead|tbody|tr|td|th|br|b|strong|i|em|u|s|a|p|ul|ol|li|span|mention|code|pre|blockquote|h[1-6])\b)/gi,
+      "&lt;",
+    );
   const out: string[] = [];
   let list: "ul" | "ol" | null = null;
   let para: string[] = [];
@@ -204,11 +211,44 @@ export function mdToHtml(raw: string): string {
       out.push(buf.join("\n"));
       continue;
     }
+    if (/^\s*\|.*\|\s*$/.test(l)) {
+      // a markdown table: | a | b |, with a |---|---| line under the header
+      flush();
+      close();
+      const buf = [l];
+      while (n + 1 < lines.length && /^\s*\|.*\|\s*$/.test(lines[n + 1]))
+        buf.push(lines[++n]);
+      const cells = (r: string) =>
+        r
+          .trim()
+          .replace(/^\||\|$/g, "")
+          .split("|")
+          .map((c) => inline(c.trim()));
+      const sep = (r: string) =>
+        /^\s*\|?[\s:|-]+\|?\s*$/.test(r) && r.includes("-");
+      const hasHead = buf.length > 1 && sep(buf[1]);
+      const head = hasHead ? cells(buf[0]) : null;
+      const body = buf.slice(hasHead ? 2 : 0).filter((r) => !sep(r));
+      out.push(
+        `<table>${head ? `<thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead>` : ""}<tbody>${body
+          .map(
+            (r) =>
+              `<tr>${cells(r)
+                .map((c) => `<td>${c}</td>`)
+                .join("")}</tr>`,
+          )
+          .join("")}</tbody></table>`,
+      );
+      continue;
+    }
     const h = l.match(/^\s*#{1,6}\s+(.*)$/);
     if (h) {
       flush();
       close();
-      out.push(`<h3>${inline(h[1])}</h3>`);
+      // "### **1. Link Docmost**": the heading is bold already
+      out.push(
+        `<h3>${inline(h[1].replace(/^\*\*(.*)\*\*$|^__(.*)__$/, "$1$2"))}</h3>`,
+      );
       continue;
     }
     const li = l.match(/^\s*([*+-]|\d+[.)])\s+(.*)$/);
