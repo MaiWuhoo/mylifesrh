@@ -153,7 +153,26 @@ export async function POST(req: Request) {
       ...open.filter((w) => DONE.test((w._links?.status?.title ?? "").trim())),
       ...done,
     ].map((w) => ({ id: w.id, at: w.updatedAt ?? "" }));
-    return Response.json({ ok: true, me: name, items, done: finished });
+    // your recent described ones, for the 📋 Draft to copy from
+    const byId = new Map([...open, ...done].map((w) => [w.id, w]));
+    const examples = items
+      .filter((i) => i.descLen >= 60)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 30)
+      .map((i) => ({
+        id: i.id,
+        subject: i.subject,
+        project: i.project,
+        closed: i.closed,
+        raw: (byId.get(i.id)?.description?.raw ?? "").slice(0, 5000),
+      }));
+    return Response.json({
+      ok: true,
+      me: name,
+      items,
+      done: finished,
+      examples,
+    });
   } catch (e) {
     const msg =
       (e as Error).name === "AbortError"

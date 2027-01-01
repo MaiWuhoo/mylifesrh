@@ -22,6 +22,7 @@ import {
   type CollectionName,
   type Collections,
   type Db,
+  type TaskStatus,
 } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
 
@@ -100,7 +101,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (name === "tasks" && opId) noTaskRef.current.delete(opId);
       return store.create(name, data);
     },
-    patch: (name, id, data) => store.update(name, id, data),
+    patch: (name, id, data) => {
+      // remember each status change of a task (for the OP draft's Progress table)
+      const next = (data as { status?: TaskStatus }).status;
+      if (name === "tasks" && next) {
+        const t = db.tasks.find((x) => x.id === id);
+        if (t && t.status !== next)
+          data = {
+            ...data,
+            statusLog: [
+              ...(t.statusLog ?? []).slice(-40),
+              { s: next, at: new Date().toISOString() },
+            ],
+          };
+      }
+      return store.update(name, id, data);
+    },
     del: async (name, id) => {
       // a task from OpenProject that you delete stays deleted: sync won't make it again
       const opId =

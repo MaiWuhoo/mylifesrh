@@ -2,7 +2,7 @@
 
 import { getFirebase, isFirebaseConfigured } from "./firebase";
 import { today } from "./format";
-import type { Db, OpItem, OpSync, Project, Task } from "./types";
+import type { Db, OpExample, OpItem, OpSync, Project, Task } from "./types";
 
 /** Shorter than this (after trimming) counts as "no description", e.g. "TBD". */
 export const MIN_DESC = 30;
@@ -46,6 +46,7 @@ type SyncAnswer =
       me: string;
       items: OpItem[];
       done: { id: number; at: string }[];
+      examples?: OpExample[];
     }
   | { ok: false; error: string; demo?: boolean };
 
@@ -76,6 +77,7 @@ export async function fetchOp(url: string, token: string): Promise<SyncAnswer> {
       me: j.me ?? "",
       items: j.items ?? [],
       done: j.done ?? [],
+      examples: j.examples ?? [],
     };
   } catch {
     return { ok: false, error: "No connection" };
@@ -175,6 +177,8 @@ export async function applyOp(
   await s.patch("opsync", op.id, {
     items: r.items,
     me: r.me,
+    // keep the old examples if this answer came from an older server
+    ...(r.examples ? { examples: r.examples } : {}),
     prevSync: op.lastSync ?? null,
     lastSync: now,
     lastError: null,

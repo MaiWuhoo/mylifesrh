@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { OpDraft } from "@/components/opDraft";
 import { OpSettingsForm, useOpSync } from "@/components/openproject";
 import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
@@ -12,7 +13,7 @@ import {
   opOf,
   opUrl,
 } from "@/lib/openproject";
-import type { OpItem } from "@/lib/types";
+import type { OpItem, Task } from "@/lib/types";
 
 const card = "rounded-[18px] border border-[#efe7f1] bg-white";
 type Tab = "missing" | "doneMissing" | "open" | "all" | "new" | "hidden";
@@ -46,7 +47,7 @@ const when = (iso?: string | null) =>
     : "never";
 
 export default function OpenProjectPage() {
-  const { db, patch, del } = useData();
+  const { db, add, patch, del } = useData();
   const { openModal, closeModal, confirm, toast } = useUi();
   const { run, busy } = useOpSync();
   const op = opOf(db);
@@ -242,6 +243,29 @@ export default function OpenProjectPage() {
       ),
     });
     toast(`${gName(k)} is back`);
+  };
+
+  const makeTask = async (i: OpItem) => {
+    const projectId = op.projectMap[i.project];
+    if (!projectId) return settings();
+    await add("tasks", {
+      title: i.subject,
+      projectId,
+      internId: null,
+      status: "Active",
+      priority: "Medium",
+      dueDate: i.due ?? null,
+      startedAt: null,
+      completedAt: null,
+      links: [{ type: "OpenProject", url: opUrl(op.url, i.id) }],
+      notes: "",
+      opId: i.id,
+    } as Omit<Task, "id">);
+    if (op.noTask?.includes(i.id))
+      await patch("opsync", op.id, {
+        noTask: op.noTask.filter((x) => x !== i.id),
+      });
+    toast(`Task made for #${i.id}`);
   };
 
   const stats: [string, number, string, string][] = [
@@ -558,15 +582,42 @@ export default function OpenProjectPage() {
                               >
                                 ✓ Task · {t.status}
                               </Link>
+                            ) : mine && !i.closed && tab !== "hidden" ? (
+                              <button
+                                type="button"
+                                onClick={() => makeTask(i)}
+                                title={
+                                  op.noTask?.includes(i.id)
+                                    ? "You deleted its task, so sync won't make one. Make it again?"
+                                    : "Make a task for this work package"
+                                }
+                                className="min-h-[32px] whitespace-nowrap rounded-lg border border-dashed border-[#d9cfe3] px-2 font-semibold text-[#6b6889] hover:border-pink-300 hover:text-pink-700"
+                              >
+                                ＋ Make task
+                              </button>
                             ) : (
                               <span className="text-slate-400">
-                                {op.autoTasks && !mine
+                                {!mine && !i.closed
                                   ? "Match project for a task"
                                   : "No task"}
                               </span>
                             )}
                           </td>
                           <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                            {descMissing(i) && tab !== "hidden" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openModal(<OpDraft item={i} op={op} />, {
+                                    title: `📋 Draft for #${i.id} · ${i.subject}`,
+                                    wide: true,
+                                  })
+                                }
+                                className="mr-1.5 inline-flex min-h-[36px] items-center rounded-[10px] bg-pink-600 px-3 text-[12.5px] font-semibold text-white hover:bg-pink-700"
+                              >
+                                📋 Draft
+                              </button>
+                            )}
                             <a
                               href={opUrl(op.url, i.id)}
                               target="_blank"
@@ -616,7 +667,8 @@ function DescBadge({ i }: { i: OpItem }) {
   const secs = i.sections ?? [];
   const filled = secs.filter((x) => x.filled);
   const gaps = secs.filter((x) => !x.filled).map((x) => x.h);
-  const pill = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-bold";
+  const pill =
+    "whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-bold";
   if (i.descLen === 0)
     return i.template ? (
       <span

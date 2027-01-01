@@ -206,6 +206,18 @@ export interface Task extends Base {
   pinned?: boolean;
   /** OpenProject work package number, when the task came from OP sync. */
   opId?: number | null;
+  /** Each status change with its time (kept from Jan 2027 on), for the OP draft's Progress. */
+  statusLog?: { s: TaskStatus; at: string }[];
+}
+
+/** A work package you described, kept so a draft can follow it. */
+export interface OpExample {
+  id: number;
+  subject: string;
+  project: string;
+  closed: boolean;
+  /** The description as OP stores it (markdown with some HTML). */
+  raw: string;
 }
 
 /** One OpenProject work package assigned to you, as last synced. */
@@ -244,6 +256,8 @@ export interface OpSync extends Base {
   hiddenProjects?: string[];
   /** Work packages whose task you deleted: sync won't make it again. */
   noTask?: number[];
+  /** Your recent described work packages, as written: the 📋 Draft copies from the closest one. */
+  examples?: OpExample[];
   me?: string;
   lastSync?: string | null;
   /** The sync before the last one: "new since last sync" is newer than this. */
