@@ -238,6 +238,10 @@ export interface OpSync extends Base {
   /** Make a task for each new work package. */
   autoTasks: boolean;
   items: OpItem[];
+  /** Work packages you hid here (you're not really on them). OP is untouched. */
+  hidden?: number[];
+  /** OP projects you hid whole. */
+  hiddenProjects?: string[];
   me?: string;
   lastSync?: string | null;
   /** The sync before the last one: "new since last sync" is newer than this. */

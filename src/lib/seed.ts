@@ -731,6 +731,17 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
           [true, true, true, true, true, true],
         ),
         op(
+          12406,
+          "[Selat Tebrau Security Services] Client Go-Live Data & Access Preparation",
+          "Task",
+          "HR Payroll",
+          20,
+          "",
+          "Completed",
+          true,
+          no6,
+        ),
+        op(
           11065,
           "Drone : API Fix - Resolve timedate format",
           "Task",

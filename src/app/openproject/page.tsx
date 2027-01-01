@@ -5,11 +5,17 @@ import { useEffect, useState } from "react";
 import { OpSettingsForm, useOpSync } from "@/components/openproject";
 import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
-import { descMissing, MIN_DESC, opOf, opUrl } from "@/lib/openproject";
+import {
+  descMissing,
+  isHidden,
+  MIN_DESC,
+  opOf,
+  opUrl,
+} from "@/lib/openproject";
 import type { OpItem } from "@/lib/types";
 
 const card = "rounded-[18px] border border-[#efe7f1] bg-white";
-type Tab = "missing" | "open" | "all" | "new";
+type Tab = "missing" | "doneMissing" | "open" | "all" | "new" | "hidden";
 
 const TYPE: Record<string, string> = {
   task: "bg-blue-100 text-blue-700",
@@ -40,8 +46,8 @@ const when = (iso?: string | null) =>
     : "never";
 
 export default function OpenProjectPage() {
-  const { db } = useData();
-  const { openModal, closeModal } = useUi();
+  const { db, patch, del } = useData();
+  const { openModal, closeModal, confirm, toast } = useUi();
   const { run, busy } = useOpSync();
   const op = opOf(db);
   const [tab, setTab] = useState<Tab>("missing");
@@ -93,8 +99,13 @@ export default function OpenProjectPage() {
       </div>
     );
 
-  const open = op.items.filter((i) => !i.closed);
+  // hidden ones (you're not on them) only show in the Hidden tab
+  const hiddenList = op.items.filter((i) => isHidden(op, i));
+  const base = op.items.filter((i) => !isHidden(op, i));
+  const open = base.filter((i) => !i.closed);
   const missing = open.filter(descMissing);
+  // finished in OP but never described
+  const doneMissing = base.filter((i) => i.closed && descMissing(i));
   const isNew = (i: OpItem) => !!op.prevSync && i.createdAt > op.prevSync;
   const fresh = open.filter(isNew);
   const projName = (n: string) =>
@@ -104,7 +115,7 @@ export default function OpenProjectPage() {
   const gk = (i: OpItem) => op.projectMap[i.project] || `op:${i.project}`;
   const gName = (k: string) =>
     db.projects.find((p) => p.id === k)?.name ?? k.replace(/^op:/, "");
-  const doneRecent = op.items.filter(
+  const doneRecent = base.filter(
     // within 30 days of the last sync
     (i) =>
       i.closed &&
@@ -112,7 +123,8 @@ export default function OpenProjectPage() {
         30 * 864e5,
   ).length;
   const openIn = (k: string) => open.filter((i) => gk(i) === k).length;
-  const projectsSeen = [...new Set(op.items.map(gk))].sort(
+  const pool = tab === "hidden" ? hiddenList : base;
+  const projectsSeen = [...new Set(pool.map(gk))].sort(
     (a, b) =>
       Number(a.startsWith("op:")) - Number(b.startsWith("op:")) ||
       gName(a).localeCompare(gName(b)),
@@ -121,11 +133,13 @@ export default function OpenProjectPage() {
   const shown = (
     tab === "missing"
       ? missing
-      : tab === "new"
-        ? fresh
-        : tab === "open"
-          ? open
-          : op.items
+      : tab === "doneMissing"
+        ? doneMissing
+        : tab === "new"
+          ? fresh
+          : tab === "open"
+            ? open
+            : pool
   ).filter(
     (i) =>
       (!pick || gk(i) === pick) &&
@@ -145,8 +159,90 @@ export default function OpenProjectPage() {
     }))
     .filter((g) => g.list.length);
   // folded: what you chose, else folded when everything in it is finished
-  const isShutOf = (k: string) => shut[k] ?? openIn(k) === 0;
+  // (the Hidden tab folds on its own, open to start with)
+  const fk = (k: string) => (tab === "hidden" ? `hidden:${k}` : k);
+  const isShutOf = (k: string) =>
+    shut[fk(k)] ?? (tab === "all" && openIn(k) === 0);
   const allShut = groups.length > 0 && groups.every((g) => isShutOf(g.p));
+
+  // a task made from it that you never touched goes too
+  const untouched = (ids: number[]) =>
+    db.tasks.filter(
+      (t) =>
+        t.opId &&
+        ids.includes(t.opId) &&
+        (t.status === "Active" || t.status === "Backlog") &&
+        !t.startedAt,
+    );
+  const dropTasks = async (ids: number[]) => {
+    const ts = untouched(ids);
+    for (const t of ts) await del("tasks", t.id);
+    return ts.length;
+  };
+  const hide = async (i: OpItem) => {
+    const ts = untouched([i.id]);
+    if (
+      ts.length &&
+      !(await confirm(
+        <>
+          Hide <b>#{i.id}</b> here? Its task “{ts[0].title}” will be removed
+          too. OpenProject is not changed.
+        </>,
+        { title: "Hide work package", yes: "Hide" },
+      ))
+    )
+      return;
+    await patch("opsync", op.id, { hidden: [...(op.hidden ?? []), i.id] });
+    await dropTasks([i.id]);
+    toast(`#${i.id} hidden · it's in the Hidden tab`);
+  };
+  const unhide = async (i: OpItem) => {
+    await patch("opsync", op.id, {
+      hidden: (op.hidden ?? []).filter((x) => x !== i.id),
+      // hidden with its whole project: show the project again
+      hiddenProjects: (op.hiddenProjects ?? []).filter((x) => x !== i.project),
+    });
+    toast(`#${i.id} is back`);
+  };
+  const hideGroup = async (k: string) => {
+    const names = [
+      ...new Set(base.filter((i) => gk(i) === k).map((i) => i.project)),
+    ];
+    const ids = op.items
+      .filter((i) => names.includes(i.project))
+      .map((i) => i.id);
+    const n = untouched(ids).length;
+    if (
+      !(await confirm(
+        <>
+          Hide every work package from <b>{names.join(", ")}</b>? New ones from
+          it won&apos;t show or make tasks either.
+          {n > 0 &&
+            ` ${n} untouched task${n > 1 ? "s" : ""} made from them will be removed.`}{" "}
+          OpenProject is not changed.
+        </>,
+        { title: "Hide project", yes: "Hide project" },
+      ))
+    )
+      return;
+    await patch("opsync", op.id, {
+      hiddenProjects: [...new Set([...(op.hiddenProjects ?? []), ...names])],
+    });
+    await dropTasks(ids);
+    toast(`${gName(k)} hidden · it's in the Hidden tab`);
+  };
+  const unhideGroup = async (k: string) => {
+    const mineHere = hiddenList.filter((i) => gk(i) === k);
+    const names = mineHere.map((i) => i.project);
+    const ids = mineHere.map((i) => i.id);
+    await patch("opsync", op.id, {
+      hidden: (op.hidden ?? []).filter((x) => !ids.includes(x)),
+      hiddenProjects: (op.hiddenProjects ?? []).filter(
+        (x) => !names.includes(x),
+      ),
+    });
+    toast(`${gName(k)} is back`);
+  };
 
   const stats: [string, number, string, string][] = [
     [
@@ -227,9 +323,13 @@ export default function OpenProjectPage() {
           {(
             [
               ["missing", "⚠ No description", missing.length],
+              ["doneMissing", "✓ Done, no description", doneMissing.length],
               ["open", "Open", open.length],
-              ["all", "All, with finished", op.items.length],
+              ["all", "All, with finished", base.length],
               ["new", "New since last sync", fresh.length],
+              ...(hiddenList.length || tab === "hidden"
+                ? [["hidden", "Hidden", hiddenList.length]]
+                : []),
             ] as [Tab, string, number][]
           ).map(([id, l, n]) => (
             <button
@@ -290,13 +390,15 @@ export default function OpenProjectPage() {
 
       {!groups.length && (
         <p
-          className={`${card} p-8 text-center text-sm ${tab === "missing" && !ql && !pick ? "text-green-700" : "text-slate-500"}`}
+          className={`${card} p-8 text-center text-sm ${(tab === "missing" || tab === "doneMissing") && !ql && !pick ? "text-green-700" : "text-slate-500"}`}
         >
           {tab === "missing" && !ql && !pick
             ? "Every open work package has a description. 🎉"
-            : !op.lastSync
-              ? "Not synced yet. Tap ↻ Sync now."
-              : "Nothing here."}
+            : tab === "doneMissing" && !ql && !pick
+              ? "Every finished work package has a description. 🎉"
+              : !op.lastSync
+                ? "Not synced yet. Tap ↻ Sync now."
+                : "Nothing here."}
         </p>
       )}
 
@@ -305,7 +407,7 @@ export default function OpenProjectPage() {
           <button
             type="button"
             onClick={() =>
-              fold(Object.fromEntries(groups.map((g) => [g.p, !allShut])))
+              fold(Object.fromEntries(groups.map((g) => [fk(g.p), !allShut])))
             }
             className="min-h-[32px] rounded-lg px-2 text-xs font-semibold text-[#6b6889] hover:bg-white hover:text-pink-700"
           >
@@ -326,7 +428,7 @@ export default function OpenProjectPage() {
               <button
                 type="button"
                 aria-expanded={!isShut}
-                onClick={() => fold({ ...shut, [p]: !isShut })}
+                onClick={() => fold({ ...shut, [fk(p)]: !isShut })}
                 className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-xl px-2 text-left hover:bg-pink-50/60"
               >
                 <span
@@ -355,7 +457,25 @@ export default function OpenProjectPage() {
                   </span>
                 )}
               </button>
-              {!mine && (
+              {tab === "hidden" ? (
+                <button
+                  type="button"
+                  onClick={() => unhideGroup(p)}
+                  className="min-h-[36px] rounded-lg px-2 text-xs font-semibold text-pink-700 hover:bg-pink-50"
+                >
+                  Unhide all
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => hideGroup(p)}
+                  title="You're not on this project: hide all its work packages here"
+                  className="min-h-[36px] rounded-lg px-2 text-xs font-semibold text-[#8a87a6] hover:bg-slate-50 hover:text-[#1e1b3a]"
+                >
+                  Hide project
+                </button>
+              )}
+              {!mine && tab !== "hidden" && (
                 <button
                   type="button"
                   onClick={settings}
@@ -446,19 +566,31 @@ export default function OpenProjectPage() {
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-2.5 text-right">
+                          <td className="whitespace-nowrap px-4 py-2.5 text-right">
                             <a
                               href={opUrl(op.url, i.id)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex min-h-[36px] items-center whitespace-nowrap rounded-[10px] border border-pink-300 px-3 text-[12.5px] font-semibold text-pink-600 hover:bg-pink-50"
                             >
-                              ✎{" "}
-                              {descMissing(i) && !i.closed
-                                ? "Write in OP"
-                                : "Open in OP"}{" "}
+                              ✎ {descMissing(i) ? "Write in OP" : "Open in OP"}{" "}
                               ↗
                             </a>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                tab === "hidden" ? unhide(i) : hide(i)
+                              }
+                              title={
+                                tab === "hidden"
+                                  ? "Show it again"
+                                  : "You're not on this one: hide it here (OP is not changed)"
+                              }
+                              aria-label={`${tab === "hidden" ? "Unhide" : "Hide"} #${i.id}`}
+                              className="ml-1.5 inline-flex min-h-[36px] items-center rounded-[10px] px-2 text-[12px] font-semibold text-[#8a87a6] hover:bg-slate-100 hover:text-[#1e1b3a]"
+                            >
+                              {tab === "hidden" ? "Unhide" : "Hide"}
+                            </button>
                           </td>
                         </tr>
                       );
@@ -484,7 +616,7 @@ function DescBadge({ i }: { i: OpItem }) {
   const secs = i.sections ?? [];
   const filled = secs.filter((x) => x.filled);
   const gaps = secs.filter((x) => !x.filled).map((x) => x.h);
-  const pill = "rounded-full px-2.5 py-0.5 text-[11.5px] font-bold";
+  const pill = "whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11.5px] font-bold";
   if (i.descLen === 0)
     return i.template ? (
       <span

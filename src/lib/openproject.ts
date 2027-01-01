@@ -14,8 +14,13 @@ export const opUrl = (base: string, id: number) =>
 export const opOf = (db: Pick<Db, "opsync">) => (db.opsync ?? [])[0];
 
 /** Work packages you still need to describe (open ones only). */
+/** Hidden here, by itself or with its whole OP project. */
+export const isHidden = (op: OpSync, i: OpItem) =>
+  !!op.hidden?.includes(i.id) || !!op.hiddenProjects?.includes(i.project);
 export const needDesc = (op?: OpSync) =>
-  (op?.items ?? []).filter((i) => !i.closed && descMissing(i));
+  (op?.items ?? []).filter(
+    (i) => !i.closed && descMissing(i) && !isHidden(op!, i),
+  );
 
 /**
  * Best guess of your project for an OP project name: the one whose name words
@@ -141,7 +146,13 @@ export async function applyOp(
   }
   for (const i of r.items) {
     const t = byOp.get(i.id);
-    if (!t && !i.closed && !finished.has(i.id) && op.autoTasks) {
+    if (
+      !t &&
+      !i.closed &&
+      !finished.has(i.id) &&
+      !isHidden(op, i) &&
+      op.autoTasks
+    ) {
       const projectId = op.projectMap[i.project];
       if (!projectId) continue;
       await s.add("tasks", {
