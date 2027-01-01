@@ -164,7 +164,7 @@ export function sanitize(html: string): string {
   return root.innerHTML;
 }
 
-const inline = (t: string) =>
+const fmt = (t: string) =>
   t
     .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (_, a, b) => `<b>${a ?? b}</b>`)
     .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,:;!?]|$)/g, "$1<i>$2</i>")
@@ -172,6 +172,23 @@ const inline = (t: string) =>
     .replace(/(^|[\s>])(https?:\/\/[^\s<]+)/g, '$1<a href="$2">$2</a>')
     // markdown escapes like "1\." or "\*"
     .replace(/\\([\\`*_{}[\]()#+\-.!|~])/g, "$1");
+/** Bold, italic, links; `code` is left exactly as written. */
+const inline = (t: string) =>
+  t
+    .split(/(`[^`]+`)/)
+    .map((part) =>
+      /^`[^`]+`$/.test(part) ? `<code>${part.slice(1, -1)}</code>` : fmt(part),
+    )
+    .join("");
+
+/** Claude's answer tidied for OP's Markdown mode: no ``` fence, no bold inside headings. */
+export function cleanMd(raw: string) {
+  return raw
+    .replace(/^\s*```[a-z]*\s*\n/i, "")
+    .replace(/\n\s*```\s*$/, "")
+    .replace(/^([ \t]*#{1,6}[ \t]+)(\*\*|__)(.*)\2[ \t]*$/gm, "$1$3")
+    .trim();
+}
 
 /** The little markdown OP uses: headings, bullets, bold/italic, links, HTML tables. */
 export function mdToHtml(raw: string): string {
@@ -185,16 +202,23 @@ export function mdToHtml(raw: string): string {
       "&lt;",
     );
   const out: string[] = [];
-  let list: "ul" | "ol" | null = null;
+  // open lists, innermost last, each with the indent of its bullets
+  const stack: { ind: number; kind: "ul" | "ol" }[] = [];
+  let gap = false;
   let para: string[] = [];
   const flush = () => {
     if (para.length) out.push(`<p>${para.join("<br>")}</p>`);
     para = [];
   };
-  const close = () => {
-    if (list) out.push(`</${list}>`);
-    list = null;
+  const closeTo = (n: number) => {
+    while (stack.length > n) out.push(`</li></${stack.pop()!.kind}>`);
   };
+  const close = () => {
+    closeTo(0);
+    gap = false;
+  };
+  const indentOf = (l: string) =>
+    (l.match(/^[ \t]*/)?.[0] ?? "").replace(/\t/g, "    ").length;
   const lines = src.split(/\r?\n/);
   for (let n = 0; n < lines.length; n++) {
     const l = lines[n];
@@ -254,21 +278,41 @@ export function mdToHtml(raw: string): string {
     const li = l.match(/^\s*([*+-]|\d+[.)])\s+(.*)$/);
     if (li) {
       flush();
+      gap = false;
+      const ind = indentOf(l);
       const kind = /\d/.test(li[1]) ? "ol" : "ul";
-      if (list !== kind) {
-        close();
+      // back out of deeper lists
+      while (stack.length && ind < stack[stack.length - 1].ind - 1)
+        closeTo(stack.length - 1);
+      const top = stack[stack.length - 1];
+      if (top && Math.abs(ind - top.ind) <= 1) {
+        if (top.kind === kind) out.push("</li>");
+        else {
+          closeTo(stack.length - 1);
+          out.push(`<${kind}>`);
+          stack.push({ ind, kind });
+        }
+      } else {
+        // a new list, or one nested in the open item
         out.push(`<${kind}>`);
-        list = kind;
+        stack.push({ ind, kind });
       }
-      out.push(`<li>${inline(li[2])}</li>`);
+      out.push(`<li>${inline(li[2])}`);
       continue;
     }
     if (!l.trim()) {
       flush();
-      close();
+      // a blank line between bullets keeps the list going
+      if (stack.length) gap = true;
       continue;
     }
-    close();
+    if (stack.length && indentOf(l) > 0) {
+      // a line under a bullet belongs to it
+      out.push(`<br>${inline(l.trim())}`);
+      gap = false;
+      continue;
+    }
+    if (gap || stack.length) close();
     // a bold line on its own is a heading too
     const bh = l.match(/^\s*(\*\*|__)([^*_]{2,60})\1\s*$/);
     if (bh) {

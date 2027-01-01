@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { forCopy, mdToHtml, similar } from "@/lib/opDraft";
+import { cleanMd, forCopy, mdToHtml, similar } from "@/lib/opDraft";
 import { opUrl } from "@/lib/openproject";
 import { buildPrompt } from "@/lib/opPrompt";
 import type { OpItem, OpSync } from "@/lib/types";
@@ -91,15 +91,17 @@ export function OpPrompt({ item, op }: { item: OpItem; op: OpSync }) {
   // formatted, so OP's editor gets headings, bullets and the table
   const copyAnswer = async (andOpen: boolean) => {
     const out = forCopy(html);
+    // plain text is the markdown itself: pasted in OP's Markdown mode it comes out exactly
+    const md = cleanMd(answer);
     try {
       if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write)
         await navigator.clipboard.write([
           new ClipboardItem({
             "text/html": new Blob([out.html], { type: "text/html" }),
-            "text/plain": new Blob([out.text], { type: "text/plain" }),
+            "text/plain": new Blob([md], { type: "text/plain" }),
           }),
         ]);
-      else await navigator.clipboard.writeText(out.text);
+      else await navigator.clipboard.writeText(md);
     } catch {
       toast("Couldn't copy: select the preview and press Ctrl+C");
       return;
@@ -189,6 +191,13 @@ export function OpPrompt({ item, op }: { item: OpItem; op: OpSync }) {
               )}
             </div>
           </div>
+          <p className="rounded-xl bg-[#faf6fb] px-3 py-2 text-xs text-[#4b4769]">
+            💡 In OP, paste into an <b>empty</b> description. If the lists still
+            come out wrong, click OP&apos;s <b>Markdown source</b> button (
+            <code className="rounded bg-white px-1">&lt;/&gt;</code>, far right
+            of the toolbar) and paste there: it&apos;s exactly what Claude
+            wrote.
+          </p>
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
             {answer && (
               <button
