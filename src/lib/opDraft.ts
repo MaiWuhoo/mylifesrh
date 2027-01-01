@@ -316,7 +316,7 @@ function copied(body: Element[], pairs: [string, string][]): string {
 
 // ───────────── this task's own facts ─────────────
 
-const dmy = (iso: string) => {
+export const dmy = (iso: string) => {
   const [y, mo, d] = iso.slice(0, 10).split("-");
   return `${d}/${mo}/${y}`;
 };
@@ -327,7 +327,7 @@ const norm = (t: string) =>
     .trim();
 
 /** Docmost page for this work: the task's own link, else the Docs tracker module. */
-function docLink(
+export function docLink(
   task: Task | undefined,
   project: Project | undefined,
   name: string,
@@ -366,7 +366,7 @@ const STD: Partial<Record<TaskStatus, (w: string) => string>> = {
   Complete: (w) => `${w} fully developed and verified.`,
 };
 
-interface Row {
+export interface Row {
   at: string;
   status: string;
   note?: string;
@@ -387,7 +387,7 @@ function notesOf(task: Task, standups: DailyStandup[]) {
     if (c.done && c.doneAt) out.push({ day: c.doneAt, text: c.t });
   return out;
 }
-function progressRows(
+export function progressRows(
   task: Task | undefined,
   item: OpItem,
   standups: DailyStandup[],
