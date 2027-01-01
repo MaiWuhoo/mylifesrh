@@ -9,7 +9,7 @@ import { descMissing, MIN_DESC, opOf, opUrl } from "@/lib/openproject";
 import type { OpItem } from "@/lib/types";
 
 const card = "rounded-[18px] border border-[#efe7f1] bg-white";
-type Tab = "missing" | "all" | "new";
+type Tab = "missing" | "open" | "all" | "new";
 
 const TYPE: Record<string, string> = {
   task: "bg-blue-100 text-blue-700",
@@ -104,14 +104,28 @@ export default function OpenProjectPage() {
   const gk = (i: OpItem) => op.projectMap[i.project] || `op:${i.project}`;
   const gName = (k: string) =>
     db.projects.find((p) => p.id === k)?.name ?? k.replace(/^op:/, "");
-  const projectsSeen = [...new Set(open.map(gk))].sort(
+  const doneRecent = op.items.filter(
+    // within 30 days of the last sync
+    (i) =>
+      i.closed &&
+      Date.parse(op.lastSync ?? i.updatedAt) - Date.parse(i.updatedAt) <
+        30 * 864e5,
+  ).length;
+  const openIn = (k: string) => open.filter((i) => gk(i) === k).length;
+  const projectsSeen = [...new Set(op.items.map(gk))].sort(
     (a, b) =>
       Number(a.startsWith("op:")) - Number(b.startsWith("op:")) ||
       gName(a).localeCompare(gName(b)),
   );
   const ql = q.trim().toLowerCase();
   const shown = (
-    tab === "missing" ? missing : tab === "new" ? fresh : open
+    tab === "missing"
+      ? missing
+      : tab === "new"
+        ? fresh
+        : tab === "open"
+          ? open
+          : op.items
   ).filter(
     (i) =>
       (!pick || gk(i) === pick) &&
@@ -124,18 +138,21 @@ export default function OpenProjectPage() {
         .filter((i) => gk(i) === p)
         .sort(
           (a, b) =>
+            Number(a.closed) - Number(b.closed) ||
             Number(descMissing(b)) - Number(descMissing(a)) ||
             b.updatedAt.localeCompare(a.updatedAt),
         ),
     }))
     .filter((g) => g.list.length);
-  const allShut = groups.length > 0 && groups.every((g) => shut[g.p]);
+  // folded: what you chose, else folded when everything in it is finished
+  const isShutOf = (k: string) => shut[k] ?? openIn(k) === 0;
+  const allShut = groups.length > 0 && groups.every((g) => isShutOf(g.p));
 
   const stats: [string, number, string, string][] = [
     [
       "Open in OP",
       open.length,
-      `assigned to you in ${projectsSeen.length} project${projectsSeen.length === 1 ? "" : "s"}`,
+      `assigned to you in ${new Set(open.map(gk)).size} project${new Set(open.map(gk)).size === 1 ? "" : "s"}`,
       "text-[#1e1b3a]",
     ],
     [
@@ -152,7 +169,7 @@ export default function OpenProjectPage() {
     ],
     [
       "Closed in last 30 days",
-      op.items.length - open.length,
+      doneRecent,
       "their tasks are Complete",
       "text-[#1e1b3a]",
     ],
@@ -210,7 +227,8 @@ export default function OpenProjectPage() {
           {(
             [
               ["missing", "⚠ No description", missing.length],
-              ["all", "All open", open.length],
+              ["open", "Open", open.length],
+              ["all", "All, with finished", op.items.length],
               ["new", "New since last sync", fresh.length],
             ] as [Tab, string, number][]
           ).map(([id, l, n]) => (
@@ -287,11 +305,7 @@ export default function OpenProjectPage() {
           <button
             type="button"
             onClick={() =>
-              fold(
-                allShut
-                  ? {}
-                  : Object.fromEntries(groups.map((g) => [g.p, true])),
-              )
+              fold(Object.fromEntries(groups.map((g) => [g.p, !allShut])))
             }
             className="min-h-[32px] rounded-lg px-2 text-xs font-semibold text-[#6b6889] hover:bg-white hover:text-pink-700"
           >
@@ -304,7 +318,8 @@ export default function OpenProjectPage() {
         const mine = !p.startsWith("op:");
         const opNames = [...new Set(list.map((i) => i.project))];
         const miss = list.filter(descMissing).length;
-        const isShut = !!shut[p];
+        const isShut = isShutOf(p);
+        const nOpen = list.filter((i) => !i.closed).length;
         return (
           <section key={p} className={`${card} overflow-hidden`}>
             <div className="flex flex-wrap items-center gap-2 px-2 py-1.5 pr-4">
@@ -322,7 +337,11 @@ export default function OpenProjectPage() {
                 </span>
                 <b className="text-[15px] text-[#1e1b3a]">{gName(p)}</b>
                 <span className="rounded-full bg-slate-100 px-2 text-[11px] font-semibold text-slate-600">
-                  {list.length}
+                  {nOpen === list.length
+                    ? list.length
+                    : nOpen
+                      ? `${nOpen} open · ${list.length - nOpen} done`
+                      : `${list.length} done`}
                 </span>
                 {mine && (
                   <span
@@ -369,7 +388,12 @@ export default function OpenProjectPage() {
                     {list.map((i) => {
                       const t = taskOf(i.id);
                       return (
-                        <tr key={i.id}>
+                        <tr
+                          key={i.id}
+                          className={
+                            i.closed ? "bg-slate-50/60 text-slate-500" : ""
+                          }
+                        >
                           <td className="px-4 py-2.5 font-mono text-[#6b6889]">
                             #{i.id}
                           </td>
@@ -397,7 +421,10 @@ export default function OpenProjectPage() {
                                 : ""}
                             </span>
                           </td>
-                          <td className="whitespace-nowrap px-2 py-2.5 text-[#4b4769]">
+                          <td
+                            className={`whitespace-nowrap px-2 py-2.5 ${i.closed ? "font-semibold text-green-700" : "text-[#4b4769]"}`}
+                          >
+                            {i.closed && "✓ "}
                             {i.status}
                           </td>
                           <td className="px-2 py-2.5">
@@ -426,7 +453,10 @@ export default function OpenProjectPage() {
                               rel="noopener noreferrer"
                               className="inline-flex min-h-[36px] items-center whitespace-nowrap rounded-[10px] border border-pink-300 px-3 text-[12.5px] font-semibold text-pink-600 hover:bg-pink-50"
                             >
-                              ✎ {descMissing(i) ? "Write in OP" : "Open in OP"}{" "}
+                              ✎{" "}
+                              {descMissing(i) && !i.closed
+                                ? "Write in OP"
+                                : "Open in OP"}{" "}
                               ↗
                             </a>
                           </td>

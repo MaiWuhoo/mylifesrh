@@ -731,6 +731,16 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
           [true, true, true, true, true, true],
         ),
         op(
+          11065,
+          "Drone : API Fix - Resolve timedate format",
+          "Task",
+          "5.2.1 Drone.BE Iterations/Executions",
+          140,
+          "Dates came back in server time; return ISO 8601 with +08:00 everywhere.",
+          "Completed",
+          true,
+        ),
+        op(
           8552,
           "Kebun Madani: User Management UI and Integration",
           "Task",

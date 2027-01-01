@@ -1,7 +1,6 @@
 import { requireMentor } from "@/lib/server/auth";
 import { describe } from "@/lib/server/opDesc";
 
-
 type Wp = {
   id: number;
   subject?: string;
@@ -17,12 +16,15 @@ type Wp = {
 const DONE =
   /^(completed?|closed|done|resolved|rejected|cancell?ed|finished)$/i;
 const DAY = 864e5;
+const MAX = 1000;
 
 /**
  * Reads the work packages assigned to you from OpenProject with your API token:
  * all open ones, plus ones closed in the last 30 days (so their tasks can be
  * completed). Read-only. Mentor only.
  */
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
   const me = await requireMentor(req);
   if (me instanceof Response) return me;
@@ -56,7 +58,7 @@ export async function POST(req: Request) {
   const auth = "Basic " + Buffer.from(`apikey:${token}`).toString("base64");
   const get = async (path: string) => {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 20000);
+    const t = setTimeout(() => ctrl.abort(), 30000);
     try {
       const r = await fetch(root + path, {
         headers: { Authorization: auth, Accept: "application/hal+json" },
@@ -84,24 +86,28 @@ export async function POST(req: Request) {
       });
     const name = String(who.j.name ?? who.j.login ?? "");
 
+    // newest first, page by page, up to MAX
     const list = async (filters: unknown[]) => {
-      const q = new URLSearchParams({
-        filters: JSON.stringify(filters),
-        pageSize: "500",
-        sortBy: JSON.stringify([["updatedAt", "desc"]]),
-      });
-      const x = await get(`/api/v3/work_packages?${q}`);
-      if (!x.r.ok) throw new Error(`work packages: ${x.r.status}`);
-      return (x.j?._embedded?.elements ?? []) as Wp[];
+      const out: Wp[] = [];
+      for (let page = 1; page <= 10 && out.length < MAX; page++) {
+        const q = new URLSearchParams({
+          filters: JSON.stringify(filters),
+          pageSize: "200",
+          offset: String(page),
+          sortBy: JSON.stringify([["updatedAt", "desc"]]),
+        });
+        const x = await get(`/api/v3/work_packages?${q}`);
+        if (!x.r.ok) throw new Error(`work packages: ${x.r.status}`);
+        const got = (x.j?._embedded?.elements ?? []) as Wp[];
+        out.push(...got);
+        if (got.length < 200 || out.length >= Number(x.j?.total ?? 0)) break;
+      }
+      return out;
     };
     const mine = { assignee: { operator: "=", values: ["me"] } };
     const [open, done] = await Promise.all([
       list([mine, { status: { operator: "o", values: [] } }]),
-      list([
-        mine,
-        { status: { operator: "c", values: [] } },
-        { updatedAt: { operator: ">t-", values: ["30"] } },
-      ]),
+      list([mine, { status: { operator: "c", values: [] } }]),
     ]);
     const desc = describe(
       [...open, ...done].map((w) => ({
@@ -125,18 +131,22 @@ export async function POST(req: Request) {
         due: w.dueDate ?? null,
       };
     };
-    const cut = Date.now() - 30 * DAY;
-    const items = [
+    // everything assigned to you, open first; finished ones newest first, so
+    // the saved list stays well inside one Firestore document
+    const seen = new Set<number>();
+    const all = [
       ...open.map((w) => shape(w, false)),
       ...done.map((w) => shape(w, true)),
-    ].filter(
-      // "Completed" that OP still calls open: keep only the last 30 days, like closed ones
-      (i, n, a) =>
-        a.findIndex((x) => x.id === i.id) === n &&
-        (!i.closed || new Date(i.updatedAt).getTime() >= cut),
-    );
+    ].filter((i) => !seen.has(i.id) && !!seen.add(i.id));
+    const items = [
+      ...all.filter((i) => !i.closed),
+      ...all
+        .filter((i) => i.closed)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    ].slice(0, MAX);
+    const cut = Date.now() - 30 * DAY;
     console.log(
-      `[op] ${base.host}: ${items.filter((i) => !i.closed).length} open, ${items.filter((i) => i.closed).length} done in 30 days, ${items.filter((i) => !i.closed && i.descLen < 30).length} without description, for ${name}`,
+      `[op] ${base.host}: ${items.filter((i) => !i.closed).length} open, ${items.filter((i) => i.closed && Date.parse(i.updatedAt) >= cut).length} done in 30 days, ${items.length} in all, ${items.filter((i) => !i.closed && i.descLen < 30).length} without description, for ${name}`,
     );
     // every finished work package, any age, so tasks made from one can be tidied up
     const finished = [
@@ -147,7 +157,7 @@ export async function POST(req: Request) {
   } catch (e) {
     const msg =
       (e as Error).name === "AbortError"
-        ? "OpenProject didn't answer within 20 seconds"
+        ? "OpenProject didn't answer within 30 seconds"
         : `Couldn't read from OpenProject (${(e as Error).message})`;
     console.error(`[op] ${base.host}: ${msg}`);
     return Response.json({ ok: false, error: msg });
