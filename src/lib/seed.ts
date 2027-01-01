@@ -640,13 +640,130 @@ export async function buildDemoData(): Promise<{ db: Db; vault: VaultMeta }> {
       createdAt: at(started - 1),
     });
 
+  // OpenProject, as if it had synced this morning (no token in the demo)
+  const op = (
+    id: number,
+    subject: string,
+    type: string,
+    project: string,
+    daysAgo: number,
+    desc: string,
+    status = "New",
+    closed = false,
+  ) => ({
+    id,
+    subject,
+    type,
+    status,
+    closed,
+    project,
+    createdAt: at(-daysAgo),
+    updatedAt: at(-daysAgo),
+    descLen: desc.length,
+    descPreview: desc.slice(0, 40),
+    start: null,
+    due: addDays(7 - daysAgo),
+  });
+  const OPC = "GEP Central Monitoring System (CMS)";
+  const OPO = "GEP Online Claim System (OCS)";
+  const opsync = [
+    {
+      id: uid(),
+      url: "https://projects.innates.my",
+      token: "",
+      me: "Nurul Maisarah",
+      autoTasks: true,
+      projectMap: { [OPC]: CMS, [OPO]: OCS, "HR Payroll": HR },
+      lastSync: at(0),
+      prevSync: at(-1),
+      lastError: null,
+      items: [
+        op(1423, "API Access Request: approve & reject", "Feature", OPC, 0, ""),
+        op(
+          1418,
+          "Access Request: role checks",
+          "Task",
+          OPC,
+          2,
+          "TBD",
+          "In progress",
+        ),
+        op(1402, "Dashboard count not refreshing", "Bug", OPC, 5, ""),
+        op(1431, "Report Complaint: export PDF", "Task", OPO, 0, ""),
+        op(
+          1395,
+          "Payment Tenant: online payment API",
+          "Feature",
+          OPO,
+          7,
+          "update later",
+          "In progress",
+        ),
+        op(
+          1429,
+          "Allowance Group: validation rules",
+          "Task",
+          "HR Payroll",
+          1,
+          "",
+        ),
+        op(
+          1380,
+          "Device Tracking: location history endpoint",
+          "Feature",
+          OPC,
+          9,
+          "Return the last 30 days of device locations, paged, newest first.",
+          "In progress",
+        ),
+        op(
+          1371,
+          "Claim list: filter by status",
+          "Task",
+          OPO,
+          12,
+          "Add status filter (Draft, Submitted, Approved) to the claim list API and UI.",
+          "Closed",
+          true,
+        ),
+      ],
+    },
+  ];
+
   const db: Db = {
     reports: [],
     standups: [],
+    opsync,
     projects,
     clients,
     onboarding,
     tasks: [
+      // came from OpenProject at the last sync
+      T("API Access Request: approve & reject", CMS, "Active", "Medium", 7, {
+        opId: 1423,
+        links: [
+          {
+            type: "OpenProject",
+            url: "https://projects.innates.my/work_packages/1423",
+          },
+        ],
+      }),
+      T(
+        "Device Tracking: location history endpoint",
+        CMS,
+        "In Progress",
+        "Medium",
+        -2,
+        {
+          opId: 1380,
+          links: [
+            {
+              type: "OpenProject",
+              url: "https://projects.innates.my/work_packages/1380",
+            },
+          ],
+        },
+      ),
       T(
         "Build approval flow endpoint (multi-level)",
         OCS,

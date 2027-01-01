@@ -1,0 +1,142 @@
+"use client";
+
+import { getFirebase, isFirebaseConfigured } from "./firebase";
+import { today, withStatusDates } from "./format";
+import type { Db, OpItem, OpSync, Project, Task } from "./types";
+
+/** Shorter than this (after trimming) counts as "no description", e.g. "TBD". */
+export const MIN_DESC = 30;
+export const descMissing = (i: Pick<OpItem, "descLen">) => i.descLen < MIN_DESC;
+export const opUrl = (base: string, id: number) =>
+  `${base.replace(/\/+$/, "")}/work_packages/${id}`;
+
+/** The one OpenProject doc, if set up. */
+export const opOf = (db: Pick<Db, "opsync">) => (db.opsync ?? [])[0];
+
+/** Work packages you still need to describe (open ones only). */
+export const needDesc = (op?: OpSync) =>
+  (op?.items ?? []).filter((i) => !i.closed && descMissing(i));
+
+/**
+ * Best guess of your project for an OP project name: the one whose name words
+ * appear in it ("OCS" in "GEP Online Claim System (OCS)").
+ */
+export function guessProject(opName: string, projects: Project[]) {
+  const t = opName.toLowerCase();
+  let best: { id: string; score: number } | null = null;
+  for (const p of projects) {
+    const words = p.name
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 2);
+    const score = words.filter((w) => new RegExp(`\\b${w}\\b`).test(t)).length;
+    if (score && (!best || score > best.score)) best = { id: p.id, score };
+  }
+  return best?.id ?? "";
+}
+
+type SyncAnswer =
+  | { ok: true; me: string; items: OpItem[] }
+  | { ok: false; error: string; demo?: boolean };
+
+/** Asks our server to read your work packages from OP. Never throws. */
+export async function fetchOp(url: string, token: string): Promise<SyncAnswer> {
+  const u = isFirebaseConfigured ? getFirebase().auth.currentUser : null;
+  const t = u ? await u.getIdToken().catch(() => null) : null;
+  if (!t)
+    return {
+      ok: false,
+      error: "Demo mode: can't reach OpenProject",
+      demo: true,
+    };
+  try {
+    const r = await fetch("/api/op/sync", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${t}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ url, token }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok)
+      return { ok: false, error: j.error || `Failed (${r.status})` };
+    return { ok: true, me: j.me ?? "", items: j.items ?? [] };
+  } catch {
+    return { ok: false, error: "No connection" };
+  }
+}
+
+type Store = {
+  add: (c: "tasks", d: Omit<Task, "id">) => Promise<string>;
+  patch: {
+    (c: "tasks", id: string, d: Partial<Task>): Promise<void>;
+    (c: "opsync", id: string, d: Partial<OpSync>): Promise<void>;
+  };
+};
+
+/**
+ * Pulls from OP and brings your app in step: saves the list, makes a task for
+ * each new work package (if switched on and its project is matched), and
+ * completes the task of one that was closed in OP. Returns a short summary.
+ */
+export async function runOpSync(db: Db, op: OpSync, s: Store) {
+  const r = await fetchOp(op.url, op.token);
+  const now = new Date().toISOString();
+  if (!r.ok) {
+    if (!r.demo) await s.patch("opsync", op.id, { lastError: r.error });
+    return { ok: false, msg: r.error };
+  }
+  let made = 0;
+  let closed = 0;
+  const byOp = new Map(db.tasks.filter((t) => t.opId).map((t) => [t.opId!, t]));
+  for (const i of r.items) {
+    const t = byOp.get(i.id);
+    if (!t && !i.closed && op.autoTasks) {
+      const projectId = op.projectMap[i.project];
+      if (!projectId) continue;
+      await s.add("tasks", {
+        title: i.subject,
+        projectId,
+        internId: null,
+        status: "Active",
+        priority: "Medium",
+        dueDate: i.due ?? null,
+        startedAt: null,
+        completedAt: null,
+        links: [{ type: "OpenProject", url: opUrl(op.url, i.id) }],
+        notes: "",
+        opId: i.id,
+      } as Omit<Task, "id">);
+      made++;
+    } else if (t && i.closed && t.status !== "Complete") {
+      const n = withStatusDates({ ...t, status: "Complete" as const });
+      await s.patch("tasks", t.id, {
+        status: n.status,
+        startedAt: n.startedAt,
+        completedAt: n.completedAt ?? today(),
+        submittedAt: n.submittedAt ?? null,
+      });
+      closed++;
+    }
+  }
+  await s.patch("opsync", op.id, {
+    items: r.items,
+    me: r.me,
+    prevSync: op.lastSync ?? null,
+    lastSync: now,
+    lastError: null,
+  });
+  const miss = r.items.filter((i) => !i.closed && descMissing(i)).length;
+  return {
+    ok: true,
+    msg: [
+      `${r.items.filter((i) => !i.closed).length} open`,
+      miss ? `${miss} without description` : "all described ✓",
+      made ? `${made} new task${made > 1 ? "s" : ""}` : "",
+      closed ? `${closed} closed in OP → Complete` : "",
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}

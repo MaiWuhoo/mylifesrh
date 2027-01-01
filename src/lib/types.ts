@@ -204,6 +204,41 @@ export interface Task extends Base {
   /** Extension requests from the intern, newest last. */
   extensions?: TaskExtension[];
   pinned?: boolean;
+  /** OpenProject work package number, when the task came from OP sync. */
+  opId?: number | null;
+}
+
+/** One OpenProject work package assigned to you, as last synced. */
+export interface OpItem {
+  id: number;
+  subject: string;
+  type: string;
+  status: string;
+  closed: boolean;
+  /** OP project name, e.g. "GEP Online Claim System (OCS)". */
+  project: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Length of the description text (0 = empty). */
+  descLen: number;
+  descPreview: string;
+  start?: string | null;
+  due?: string | null;
+}
+/** Your OpenProject connection and the last sync. One doc. */
+export interface OpSync extends Base {
+  url: string;
+  token: string;
+  /** OP project name → your project id. */
+  projectMap: Record<string, string>;
+  /** Make a task for each new work package. */
+  autoTasks: boolean;
+  items: OpItem[];
+  me?: string;
+  lastSync?: string | null;
+  /** The sync before the last one: "new since last sync" is newer than this. */
+  prevSync?: string | null;
+  lastError?: string | null;
 }
 
 /** Ready-made document types. Their links live on the module itself. */
@@ -730,6 +765,7 @@ export interface Collections {
   profile: MentorProfile;
   reports: WeeklyReport;
   standups: DailyStandup;
+  opsync: OpSync;
 }
 export type CollectionName = keyof Collections;
 export const COLLECTIONS: CollectionName[] = [
@@ -747,6 +783,7 @@ export const COLLECTIONS: CollectionName[] = [
   "profile",
   "reports",
   "standups",
+  "opsync",
 ];
 
 export type Db = { [K in CollectionName]: Collections[K][] };

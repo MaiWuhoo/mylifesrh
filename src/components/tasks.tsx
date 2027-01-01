@@ -39,6 +39,7 @@ import { useData } from "./providers/DataProvider";
 import { useRo } from "./providers/ReadOnly";
 import { useExtensionReview } from "./extension";
 import { pendingExt } from "@/lib/extensions";
+import { descMissing, opOf, opUrl } from "@/lib/openproject";
 import { TaskDates } from "./taskDates";
 import { useUi } from "./providers/UiProvider";
 import { Badge, Btn, Field, Icon, inputCls } from "./ui";
@@ -893,10 +894,43 @@ export function StatusSelect({ task, small }: { task: Task; small?: boolean }) {
 }
 
 function LinkChips({ task, short }: { task: Task; short?: boolean }) {
+  const { db } = useData();
+  const ro = useRo();
+  // a task from OpenProject: "OP #1423 ↗", and a warning if it has no description yet
+  const op = !ro.on && task.opId ? opOf(db) : undefined;
+  const wp = op?.items.find((i) => i.id === task.opId);
   return (
     <>
+      {op && (
+        <a
+          href={opUrl(op.url, task.opId!)}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Open this work package in OpenProject"
+          className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-medium ring-1 hover:underline ${C.tlink.OpenProject || C.tlink.Other}`}
+        >
+          OP #{task.opId} ↗
+        </a>
+      )}
+      {wp && !wp.closed && descMissing(wp) && (
+        <Link
+          href="/openproject"
+          title="This work package has no description in OpenProject yet"
+          className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-600 ring-1 ring-red-200 hover:underline"
+        >
+          ⚠ No description
+        </Link>
+      )}
       {(task.links || [])
         .filter((l) => safeUrl(l.url))
+        .filter(
+          (l) =>
+            !(
+              op &&
+              l.type === "OpenProject" &&
+              l.url === opUrl(op.url, task.opId!)
+            ),
+        )
         .map((l, i) => (
           <a
             key={i}

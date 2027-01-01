@@ -18,6 +18,7 @@ import {
 import { PortalFrame } from "./portal/PortalShell";
 import { usePortalSync } from "./portal/usePortalSync";
 import { useAutoReport } from "./useAutoReport";
+import { useOpAutoSync, useOpMissing } from "./openproject";
 
 const NAV: [string, [IconName, string, string][]][] = [
   [
@@ -27,6 +28,7 @@ const NAV: [string, [IconName, string, string][]][] = [
       ["tasks", "/tasks", "Tasks"],
       ["projects", "/projects", "Projects"],
       ["docs", "/docs", "Docs tracker"],
+      ["op", "/openproject", "OpenProject"],
       ["timeline", "/timeline", "Timeline"],
       ["reports", "/reports", "Reports"],
       ["clients", "/clients", "Client Data"],
@@ -239,6 +241,7 @@ function TransferBanner() {
 function Frame({ children }: { children: ReactNode }) {
   usePortalSync();
   useAutoReport();
+  useOpAutoSync();
   const [col, setCol] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const pathname = usePathname();
@@ -335,6 +338,7 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
   const toReview = db.tasks.filter(
     (t) => t.status === "In Review" && !!t.internId,
   ).length;
+  const opMissing = useOpMissing();
   const active = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
@@ -401,7 +405,13 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
             {items.map(([icon, href, label]) => {
               const on = active(href);
               const count =
-                icon === "tasks" ? notDone : icon === "interns" ? toReview : 0;
+                icon === "tasks"
+                  ? notDone
+                  : icon === "interns"
+                    ? toReview
+                    : icon === "op"
+                      ? opMissing
+                      : 0;
               return (
                 <Link
                   key={href}
@@ -421,9 +431,11 @@ function SideNav({ col, onToggle }: { col: boolean; onToggle?: () => void }) {
                         title={
                           icon === "interns"
                             ? "Waiting for your review"
-                            : undefined
+                            : icon === "op"
+                              ? "Work packages without a description"
+                              : undefined
                         }
-                        className={`rounded-full px-2 text-xs font-semibold tabular-nums ${on ? "bg-white/25 text-white" : icon === "interns" ? "bg-pink-500 text-white" : od ? "bg-red-500 text-white" : "bg-[#7c3a8c] text-white"}`}
+                        className={`rounded-full px-2 text-xs font-semibold tabular-nums ${on ? "bg-white/25 text-white" : icon === "interns" ? "bg-pink-500 text-white" : icon === "op" ? "bg-red-500 text-white" : od ? "bg-red-500 text-white" : "bg-[#7c3a8c] text-white"}`}
                       >
                         {count}
                       </span>

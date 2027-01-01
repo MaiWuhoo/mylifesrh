@@ -5,6 +5,13 @@ import { safeUrl, stripProto } from "@/lib/format";
 
 /* --------------------------------- icons --------------------------------- */
 const ICONS = {
+  op: (
+    <>
+      <circle cx="7" cy="17" r="3" />
+      <circle cx="17" cy="7" r="3" />
+      <path d="M9.5 14.5 14.5 9.5M7 14V7h7" />
+    </>
+  ),
   home: <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />,
   timeline: <path d="M3 6h8M7 12h10M5 18h7M3 3v18" />,
   docs: (
