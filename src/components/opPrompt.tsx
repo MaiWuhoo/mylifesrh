@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { cleanMd, forCopy, mdToHtml, similar } from "@/lib/opDraft";
 import { opUrl } from "@/lib/openproject";
+import { watchOp } from "./openproject";
 import { buildPrompt } from "@/lib/opPrompt";
 import type { OpItem, OpSync } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
@@ -111,7 +112,11 @@ export function OpPrompt({ item, op }: { item: OpItem; op: OpSync }) {
         ? "Copied · paste it into the description in OP"
         : "Copied with formatting",
     );
-    if (andOpen) window.open(opUrl(op.url, item.id), "_blank", "noopener");
+    if (andOpen) {
+      // checked when you come back to this tab
+      watchOp(item.id);
+      window.open(opUrl(op.url, item.id), "_blank", "noopener");
+    }
   };
 
   const step = (n: number, label: string, on: boolean, go?: () => void) => (

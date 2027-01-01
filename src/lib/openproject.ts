@@ -203,6 +203,7 @@ export async function applyOp(
   const miss = r.items.filter((i) => !i.closed && descMissing(i)).length;
   return {
     ok: true,
+    items: r.items,
     msg: [
       `${r.items.filter((i) => !i.closed).length} open`,
       miss ? `${miss} without description` : "all described ✓",

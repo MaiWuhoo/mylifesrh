@@ -2,13 +2,39 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  descMissing,
   fetchOp,
   guessProject,
   needDesc,
   opOf,
   runOpSync,
 } from "@/lib/openproject";
-import type { OpSync } from "@/lib/types";
+import type { OpItem, OpSync } from "@/lib/types";
+
+// work packages you opened in OP to write: checked when you come back to this tab
+const WATCH = "orvexa-op-watch";
+type Watch = { id: number; at: number }[];
+const readWatch = (): Watch => {
+  try {
+    const w = JSON.parse(localStorage.getItem(WATCH) || "[]") as Watch;
+    // give up on one after 3 hours
+    return w.filter((x) => Date.now() - x.at < 3 * 3600e3);
+  } catch {
+    return [];
+  }
+};
+const saveWatch = (w: Watch) => {
+  try {
+    localStorage.setItem(WATCH, JSON.stringify(w));
+  } catch {}
+};
+/** Call when you send someone to OP to write a description. */
+export function watchOp(id: number) {
+  saveWatch([
+    ...readWatch().filter((x) => x.id !== id),
+    { id, at: Date.now() },
+  ]);
+}
 import { useData } from "./providers/DataProvider";
 import { useUi } from "./providers/UiProvider";
 
@@ -38,6 +64,7 @@ export function useOpSync() {
       const r = await runOpSync(db, op, { add, patch, del } as never);
       if (!quiet || !r.ok)
         toast(r.ok ? `Synced · ${r.msg}` : `OpenProject: ${r.msg}`);
+      return r;
     } finally {
       setBusy(false);
     }
@@ -59,6 +86,45 @@ export function useOpAutoSync() {
       : Infinity;
     if (age > 60 * 60 * 1000) void run(true);
   });
+
+  // back from OP? check the ones you went to write, no Sync needed
+  const latest = useRef(run);
+  useEffect(() => {
+    latest.current = run;
+  });
+  const { toast } = useUi();
+  useEffect(() => {
+    let last = 0;
+    const back = async () => {
+      if (document.visibilityState !== "visible") return;
+      const w = readWatch();
+      if (!w.length || Date.now() - last < 15000) return;
+      last = Date.now();
+      const r = await latest.current(true);
+      if (!r?.ok || !("items" in r)) return;
+      const items = r.items as OpItem[];
+      const done = w.filter((x) => {
+        const it = items.find((i) => i.id === x.id);
+        return !it || !descMissing(it);
+      });
+      const still = w.filter((x) => !done.includes(x));
+      saveWatch(still);
+      if (done.length)
+        toast(
+          `✓ ${done.map((x) => `#${x.id}`).join(", ")} ${done.length > 1 ? "have" : "has"} a description now`,
+        );
+      else
+        toast(
+          `Checked OP · ${still.map((x) => `#${x.id}`).join(", ")} still ${still.length > 1 ? "have" : "has"} no description`,
+        );
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
+    };
+  }, [toast]);
 }
 
 /** URL, token, test, project matching and auto tasks. */

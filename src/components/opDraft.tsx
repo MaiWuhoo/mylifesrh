@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { opUrl } from "@/lib/openproject";
+import { watchOp } from "./openproject";
 import { buildDraft, forCopy, similar } from "@/lib/opDraft";
 import type { OpExample, OpItem, OpSync } from "@/lib/types";
 import { useData } from "./providers/DataProvider";
@@ -129,7 +130,11 @@ export function OpDraft({ item, op }: { item: OpItem; op: OpSync }) {
       toast("Couldn't copy: select the draft and press Ctrl+C");
       return;
     }
-    if (andOpen) window.open(opUrl(op.url, item.id), "_blank", "noopener");
+    if (andOpen) {
+      // checked when you come back to this tab
+      watchOp(item.id);
+      window.open(opUrl(op.url, item.id), "_blank", "noopener");
+    }
   };
 
   return (

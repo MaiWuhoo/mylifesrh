@@ -11,7 +11,7 @@ import {
   SplitAction,
 } from "@/components/opMenu";
 import { OpPrompt } from "@/components/opPrompt";
-import { OpSettingsForm, useOpSync } from "@/components/openproject";
+import { OpSettingsForm, useOpSync, watchOp } from "@/components/openproject";
 import { useData } from "@/components/providers/DataProvider";
 import { useUi } from "@/components/providers/UiProvider";
 import {
@@ -927,6 +927,7 @@ export default function OpenProjectPage() {
                               href={opUrl(op.url, i.id)}
                               target="_blank"
                               rel="noopener noreferrer"
+                              onClick={() => descMissing(i) && watchOp(i.id)}
                               className="inline-flex min-h-[36px] items-center whitespace-nowrap rounded-[10px] border border-pink-300 px-3 text-[12.5px] font-semibold text-pink-600 hover:bg-pink-50"
                             >
                               ✎ {descMissing(i) ? "Write in OP" : "Open in OP"}{" "}
