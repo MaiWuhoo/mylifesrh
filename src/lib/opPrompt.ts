@@ -40,7 +40,7 @@ export function buildPrompt(item: OpItem, op: OpSync, db: Db, o: PromptOpts) {
       (o.useExample && o.example ? " and the example" : "") +
       " exactly: same 6 headings, same style, English, short bullets.",
     "Only write what the code shows. If something isn't in the code, keep the <placeholder>.",
-    "Reply with the description only, in markdown, ready to paste into OpenProject.",
+    "Reply with the description only, in markdown: plain headings like `### 1. Link Docmost` (no bold in headings), `*` bullets, and the Progress table as a markdown table.",
     "",
     "# Work package",
     `OP #${item.id} · ${item.subject}`,
