@@ -1,9 +1,28 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { demoIsEmpty, demoStore, firestoreStore, replaceDemo, type Store } from "@/lib/store";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  demoIsEmpty,
+  demoStore,
+  firestoreStore,
+  replaceDemo,
+  type Store,
+} from "@/lib/store";
 import { buildDemoData } from "@/lib/seed";
-import { COLLECTIONS, type CollectionName, type Collections, type Db } from "@/lib/types";
+import {
+  COLLECTIONS,
+  type CollectionName,
+  type Collections,
+  type Db,
+} from "@/lib/types";
 import { useAuth } from "./AuthProvider";
 
 export interface DataState {
@@ -12,13 +31,21 @@ export interface DataState {
   error: string | null;
   store: Store;
   demo: boolean;
-  add: <K extends CollectionName>(name: K, data: Omit<Collections[K], "id">) => Promise<string>;
-  patch: <K extends CollectionName>(name: K, id: string, data: Partial<Collections[K]>) => Promise<void>;
+  add: <K extends CollectionName>(
+    name: K,
+    data: Omit<Collections[K], "id">,
+  ) => Promise<string>;
+  patch: <K extends CollectionName>(
+    name: K,
+    id: string,
+    data: Partial<Collections[K]>,
+  ) => Promise<void>;
   del: (name: CollectionName, id: string) => Promise<void>;
   resetDemo: () => Promise<void>;
 }
 
-const emptyDb = () => Object.fromEntries(COLLECTIONS.map((c) => [c, []])) as unknown as Db;
+const emptyDb = () =>
+  Object.fromEntries(COLLECTIONS.map((c) => [c, []])) as unknown as Db;
 /** Exported so the intern portal can show mentor screens over its own read-only copy. */
 export const DataCtx = createContext<DataState | null>(null);
 const Ctx = DataCtx;
@@ -26,8 +53,13 @@ const Ctx = DataCtx;
 export function DataProvider({ children }: { children: ReactNode }) {
   const { user, mode } = useAuth();
   const demo = mode === "demo";
-  const store = useMemo(() => (demo ? demoStore() : firestoreStore(user?.uid ?? "_")), [demo, user?.uid]);
+  const store = useMemo(
+    () => (demo ? demoStore() : firestoreStore(user?.uid ?? "_")),
+    [demo, user?.uid],
+  );
   const [db, setDb] = useState<Db>(emptyDb);
+  // OP work packages whose task was just deleted (see del)
+  const noTaskRef = useRef(new Set<number>());
   const [loaded, setLoaded] = useState<Set<CollectionName>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
@@ -63,9 +95,24 @@ export function DataProvider({ children }: { children: ReactNode }) {
     error,
     store,
     demo,
-    add: (name, data) => store.create(name, data),
+    add: (name, data) => {
+      const opId = (data as { opId?: number | null }).opId;
+      if (name === "tasks" && opId) noTaskRef.current.delete(opId);
+      return store.create(name, data);
+    },
     patch: (name, id, data) => store.update(name, id, data),
-    del: (name, id) => store.remove(name, id),
+    del: async (name, id) => {
+      // a task from OpenProject that you delete stays deleted: sync won't make it again
+      const opId =
+        name === "tasks" ? db.tasks.find((t) => t.id === id)?.opId : null;
+      await store.remove(name, id);
+      const op = db.opsync[0];
+      if (!opId || !op) return;
+      // several deletes in a row: build on the ones not saved back yet
+      const all = new Set([...(op.noTask ?? []), ...noTaskRef.current, opId]);
+      noTaskRef.current.add(opId);
+      await store.update("opsync", op.id, { noTask: [...all] });
+    },
     resetDemo: async () => replaceDemo(await buildDemoData()),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

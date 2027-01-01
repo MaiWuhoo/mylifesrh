@@ -242,6 +242,8 @@ export interface OpSync extends Base {
   hidden?: number[];
   /** OP projects you hid whole. */
   hiddenProjects?: string[];
+  /** Work packages whose task you deleted: sync won't make it again. */
+  noTask?: number[];
   me?: string;
   lastSync?: string | null;
   /** The sync before the last one: "new since last sync" is newer than this. */

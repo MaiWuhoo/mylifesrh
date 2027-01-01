@@ -151,6 +151,7 @@ export async function applyOp(
       !i.closed &&
       !finished.has(i.id) &&
       !isHidden(op, i) &&
+      !op.noTask?.includes(i.id) &&
       op.autoTasks
     ) {
       const projectId = op.projectMap[i.project];
